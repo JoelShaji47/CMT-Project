@@ -1,0 +1,164 @@
+"""Call any OpenAI-compatible chat completions API (Groq, OpenRouter, Ollama, LM Studio...).
+
+Settings come from three environment variables: LLM_BASE_URL, LLM_MODEL, LLM_API_KEY.
+This module is only imported when NOT running with --offline, so offline mode never
+touches the network or needs a key.
+
+Robustness, because graders use their own endpoint:
+  - "https://host/v1" and "https://host/v1/" both work (trailing slash stripped).
+  - If the server rejects response_format={"type": "json_object"} (some local servers do,
+    with 400/422), we retry once without it and remember that for later calls.
+  - Replies wrapped in ```json ... ``` fences, or with text around the JSON, are still parsed.
+  - 429 (rate limit), 5xx and network errors are retried with a growing wait,
+    honouring the server's Retry-After header when it sends one.
+"""
+import json
+import os
+import re
+import time
+
+import httpx
+
+
+class LLMError(Exception):
+    """The model could not produce a usable draft (after retries).
+
+    Error text ends up in run_info.json, which may be committed, so account and
+    organisation ids that providers put in error messages are blanked out.
+    """
+
+    def __init__(self, message):
+        super().__init__(redact(message))
+
+
+def redact(text):
+    """'... organization `org_01kmwa...` ...' -> '... organization `org_[redacted]` ...'"""
+    return re.sub(r"\b(org|user|proj|acct)[-_][A-Za-z0-9]{6,}", r"\1_[redacted]", str(text))
+
+
+def load_config():
+    """Read the three settings. Returns (config, missing_names)."""
+    config = {
+        "base_url": os.environ.get("LLM_BASE_URL", "").strip(),
+        "model": os.environ.get("LLM_MODEL", "").strip(),
+        "api_key": os.environ.get("LLM_API_KEY", "").strip(),
+    }
+    # A key is optional: local runtimes (Ollama, LM Studio) don't need one.
+    missing = [name for name, key in (("LLM_BASE_URL", "base_url"), ("LLM_MODEL", "model")) if not config[key]]
+    return config, missing
+
+
+def parse_json_reply(text):
+    """Turn the model's reply into a dict, tolerating ```json fences and extra words."""
+    if not isinstance(text, str):
+        raise LLMError("empty reply")
+    cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text.strip(), flags=re.IGNORECASE)
+    try:
+        value = json.loads(cleaned)
+    except json.JSONDecodeError:
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start == -1 or end <= start:
+            raise LLMError("reply contained no JSON object")
+        try:
+            value = json.loads(cleaned[start:end + 1])
+        except json.JSONDecodeError as err:
+            raise LLMError(f"reply was not valid JSON ({err.msg})")
+    if not isinstance(value, dict):
+        raise LLMError("reply JSON was not an object")
+    return value
+
+
+class LLMClient:
+    """Small client for POST {base_url}/chat/completions."""
+
+    def __init__(self, base_url, model, api_key="", timeout=60.0, max_attempts=4,
+                 max_rate_limit_waits=10, transport=None, sleep=time.sleep):
+        self.url = base_url.rstrip("/") + "/chat/completions"
+        self.model = model
+        self.max_attempts = max_attempts
+        self.max_rate_limit_waits = max_rate_limit_waits
+        self.sleep = sleep  # replaced in tests so they don't really wait
+        self.use_json_mode = True
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        # transport lets tests plug in a fake server; None means the real network.
+        self.http = httpx.Client(timeout=timeout, headers=headers, transport=transport)
+
+    def close(self):
+        self.http.close()
+
+    def _body(self, messages):
+        body = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": 700}
+        if self.use_json_mode:
+            body["response_format"] = {"type": "json_object"}
+        return body
+
+    def chat_json(self, messages):
+        """Send messages, return the reply parsed as a dict. Raises LLMError on failure."""
+        last_error = "no attempt made"
+        attempt = 0
+        rate_limit_waits = 0
+        while attempt < self.max_attempts:
+            attempt += 1
+            try:
+                response = self.http.post(self.url, json=self._body(messages))
+            except httpx.HTTPError as err:  # timeout, connection refused, DNS...
+                last_error = f"network error ({type(err).__name__})"
+                self._wait(attempt, None)
+                continue
+
+            if response.status_code in (400, 422) and self.use_json_mode:
+                # Probably doesn't support response_format: retry once without it.
+                self.use_json_mode = False
+                response = self._retry_without_json_mode(messages)
+                if response is None:
+                    last_error = "network error"
+                    continue
+            if response.status_code == 429 and rate_limit_waits < self.max_rate_limit_waits:
+                # Rate limited: the model is fine, we're just too fast. Wait as told and try
+                # again WITHOUT using up an attempt (free tiers allow few tokens per minute).
+                rate_limit_waits += 1
+                attempt -= 1
+                last_error = "HTTP 429 (rate limited)"
+                self.sleep(self._seconds(response.headers.get("retry-after"), default=10.0))
+                continue
+            if response.status_code == 429 or response.status_code >= 500:
+                last_error = f"HTTP {response.status_code}"
+                self._wait(attempt, response.headers.get("retry-after"))
+                continue
+            if response.status_code != 200:
+                # 401 wrong key, 404 wrong URL/model...: retrying won't help.
+                raise LLMError(f"HTTP {response.status_code}: {response.text[:200]}")
+
+            try:
+                content = response.json()["choices"][0]["message"]["content"]
+            except (ValueError, KeyError, IndexError, TypeError):
+                last_error = "unexpected response shape"
+                continue
+            try:
+                return parse_json_reply(content)
+            except LLMError as err:
+                last_error = str(err)  # a model sometimes gets it right on a second try
+                continue
+        raise LLMError(f"gave up after {self.max_attempts} attempts: {last_error}")
+
+    def _retry_without_json_mode(self, messages):
+        try:
+            return self.http.post(self.url, json=self._body(messages))
+        except httpx.HTTPError:
+            return None
+
+    def _wait(self, attempt, retry_after):
+        """Wait before the next attempt: Retry-After if given (max 60 s), else 2, 4, 8 s..."""
+        if attempt >= self.max_attempts:
+            return
+        self.sleep(self._seconds(retry_after, default=2.0 ** attempt))
+
+    @staticmethod
+    def _seconds(retry_after, default):
+        """Retry-After header as seconds (capped at 60), or the default if missing/odd."""
+        try:
+            return min(max(float(retry_after), 0.0), 60.0)
+        except (TypeError, ValueError):
+            return default

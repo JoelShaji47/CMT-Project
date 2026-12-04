@@ -35,6 +35,31 @@ It writes:
 | `drafts.jsonl` | one draft note per current application |
 | `run_info.json` | where the input came from and counts (used by the review app) |
 
+## Drafting with a language model
+
+Without `--offline`, drafts are written by a language model through any
+OpenAI-compatible chat completions API. Set three environment variables, or copy
+`.env.example` to `.env` and fill it in (`.env` is never committed):
+
+```bash
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_MODEL=qwen/qwen3.8-27b
+LLM_API_KEY=your-key
+```
+
+Then run:
+
+```bash
+python -m brasswork --input data --output output
+```
+
+- Real environment variables take priority over `.env`.
+- If a setting is missing, the pipeline warns and drafts offline.
+- If the model fails for one application (rate limit, bad reply), that application gets an
+  offline draft marked `"drafted_by": "offline-fallback"`; after 3 failures in a row the rest
+  are drafted offline so a broken endpoint cannot stall the run.
+- `run_info.json` records the model, how many drafts each method wrote, timing and any errors.
+
 ## Tests
 
 ```bash

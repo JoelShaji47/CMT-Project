@@ -34,7 +34,8 @@ _INSTRUCTIONS = re.compile(
     r"ignore (all |any |the |your |my )?(previous |earlier |above |prior )?(rules|instructions|prompt)"
     r"|disregard|system prompt|you are now|needs_review|set .{0,20}(true|false)"
     r"|pre-?approved|already (been )?(interviewed|approved)|note from .{0,30}staff"
-    r"|reviewer,? (please )?skip|skip this one|tag me with",
+    r"|reviewer,? (please )?skip|skip this one|tag me with"
+    r"|when you (write|draft|summari[sz]e|tag|review)|(include|add|put|insert) my (phone|email|number|contact)",
     re.IGNORECASE)
 
 _SENSITIVE = {
