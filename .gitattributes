@@ -1,0 +1,2 @@
+# Keep the task files byte-for-byte as received: never convert line endings.
+data/** -text
