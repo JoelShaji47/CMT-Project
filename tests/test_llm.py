@@ -70,7 +70,18 @@ def test_retries_rate_limit_using_retry_after():
     responses = [httpx.Response(429, headers={"retry-after": "3"}), httpx.Response(503), reply(json.dumps(GOOD))]
     client, waits = make_client(lambda request: responses.pop(0))
     assert client.chat_json([]) == GOOD
-    assert waits == [3.0, 4.0]  # Retry-After first, then exponential backoff
+    assert waits == [3.0, 2.0]  # Retry-After for the 429 (no attempt used), then backoff for the 503
+
+
+def test_rate_limits_do_not_use_up_attempts_but_still_end():
+    responses = [httpx.Response(429)] * 6 + [reply(json.dumps(GOOD))]
+    client, waits = make_client(lambda request: responses.pop(0), max_attempts=2)
+    assert client.chat_json([]) == GOOD  # 6 rate limits survived with only 2 attempts allowed
+    assert waits == [10.0] * 6  # no Retry-After header -> 10 s default
+
+    client, waits = make_client(lambda request: httpx.Response(429), max_attempts=2, max_rate_limit_waits=3)
+    with pytest.raises(LLMError, match="429"):
+        client.chat_json([])  # never-ending 429s: 3 free waits, then 2 counted attempts, then stop
 
 
 def test_gives_up_and_wrong_key_fails_fast():

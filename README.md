@@ -43,7 +43,7 @@ OpenAI-compatible chat completions API. Set three environment variables, or copy
 
 ```bash
 LLM_BASE_URL=https://api.groq.com/openai/v1
-LLM_MODEL=llama-3.1-8b-instant
+LLM_MODEL=qwen/qwen3.8-27b
 LLM_API_KEY=your-key
 ```
 

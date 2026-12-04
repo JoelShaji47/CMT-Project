@@ -60,10 +60,11 @@ class LLMClient:
     """Small client for POST {base_url}/chat/completions."""
 
     def __init__(self, base_url, model, api_key="", timeout=60.0, max_attempts=4,
-                 transport=None, sleep=time.sleep):
+                 max_rate_limit_waits=10, transport=None, sleep=time.sleep):
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
         self.max_attempts = max_attempts
+        self.max_rate_limit_waits = max_rate_limit_waits
         self.sleep = sleep  # replaced in tests so they don't really wait
         self.use_json_mode = True
         headers = {"Content-Type": "application/json"}
@@ -84,7 +85,10 @@ class LLMClient:
     def chat_json(self, messages):
         """Send messages, return the reply parsed as a dict. Raises LLMError on failure."""
         last_error = "no attempt made"
-        for attempt in range(1, self.max_attempts + 1):
+        attempt = 0
+        rate_limit_waits = 0
+        while attempt < self.max_attempts:
+            attempt += 1
             try:
                 response = self.http.post(self.url, json=self._body(messages))
             except httpx.HTTPError as err:  # timeout, connection refused, DNS...
@@ -99,6 +103,14 @@ class LLMClient:
                 if response is None:
                     last_error = "network error"
                     continue
+            if response.status_code == 429 and rate_limit_waits < self.max_rate_limit_waits:
+                # Rate limited: the model is fine, we're just too fast. Wait as told and try
+                # again WITHOUT using up an attempt (free tiers allow few tokens per minute).
+                rate_limit_waits += 1
+                attempt -= 1
+                last_error = "HTTP 429 (rate limited)"
+                self.sleep(self._seconds(response.headers.get("retry-after"), default=10.0))
+                continue
             if response.status_code == 429 or response.status_code >= 500:
                 last_error = f"HTTP {response.status_code}"
                 self._wait(attempt, response.headers.get("retry-after"))
@@ -129,8 +141,12 @@ class LLMClient:
         """Wait before the next attempt: Retry-After if given (max 60 s), else 2, 4, 8 s..."""
         if attempt >= self.max_attempts:
             return
+        self.sleep(self._seconds(retry_after, default=2.0 ** attempt))
+
+    @staticmethod
+    def _seconds(retry_after, default):
+        """Retry-After header as seconds (capped at 60), or the default if missing/odd."""
         try:
-            seconds = min(float(retry_after), 60.0)
+            return min(max(float(retry_after), 0.0), 60.0)
         except (TypeError, ValueError):
-            seconds = 2.0 ** attempt
-        self.sleep(seconds)
+            return default
