@@ -1,0 +1,20 @@
+# Task brief from the company (kept locally, not part of the solution)
+Problem_Statement.pdf
+
+# Secrets: never commit an API key
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Review app database (staff decisions live only on the local machine)
+*.db
+
+# Frontend dependencies (web/dist IS committed on purpose)
+node_modules/
+
+# Scratch output folders from local test runs (output/ itself is committed)
+out_*/

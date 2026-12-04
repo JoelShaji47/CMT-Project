@@ -1,0 +1,11 @@
+# Time zone database (Windows has none built in; zoneinfo needs this)
+tzdata>=2024.1
+# HTTP client for the OpenAI-compatible chat completions API
+httpx>=0.27
+# Loads LLM_* settings from a local .env file
+python-dotenv>=1.0
+# Review app backend
+fastapi>=0.110
+uvicorn>=0.29
+# Tests
+pytest>=8.0
