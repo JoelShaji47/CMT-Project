@@ -2,6 +2,19 @@
 
 All notable changes to this project. Versions match git tags.
 
+## [Unreleased]
+
+### Added
+- Drafting with a language model through any OpenAI-compatible chat completions API,
+  configured by `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` (or a local `.env`); `.env.example`.
+- The prompt sends only the applicant's free text and requested area names: no personal
+  details and no rule results. Applicant text is delimited and treated as data.
+- Client copes with different endpoints: trailing slash in the URL, servers without JSON mode,
+  replies in code fences, rate limits (Retry-After) and server/network errors.
+- Per-application fallback to offline drafting (`offline-fallback`), and a circuit breaker
+  after 3 failures in a row.
+- `run_info.json` now records the model, drafts per method, mean seconds per draft and errors.
+
 ## [v0.1] - 2026-12-04
 
 The pipeline works end to end in offline mode.
