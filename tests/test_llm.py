@@ -123,6 +123,21 @@ def test_prompt_contains_no_personal_data_and_escapes_closing_tag():
     assert messages[1]["content"].count("</applicant_text>") == 1  # only our real closing tag
 
 
+def test_long_fields_keep_start_and_end():
+    from brasswork.drafting.prompt import MAX_FIELD_CHARS, shorten
+    long_text = "I plan truck routes. " * 300 + "What I actually want is to learn to sew."
+    short = shorten(long_text)
+    assert len(short) <= MAX_FIELD_CHARS + 40
+    assert short.startswith("I plan truck routes.") and short.endswith("learn to sew.")
+    assert "characters omitted" in short
+    assert shorten("short text") == "short text"
+
+
+def test_error_messages_hide_organisation_ids():
+    err = LLMError("HTTP 413: Request too large in organization `org_01kmwa5jgtea9b2jme4fkgshzq` tier")
+    assert "01kmwa" not in str(err) and "org_[redacted]" in str(err)
+
+
 def test_draft_one_with_model_and_fallback():
     client, _ = make_client(lambda request: reply(json.dumps(GOOD)))
     draft, seconds, error = draft_one(APP, AREAS, client)

@@ -21,7 +21,19 @@ import httpx
 
 
 class LLMError(Exception):
-    """The model could not produce a usable draft (after retries)."""
+    """The model could not produce a usable draft (after retries).
+
+    Error text ends up in run_info.json, which may be committed, so account and
+    organisation ids that providers put in error messages are blanked out.
+    """
+
+    def __init__(self, message):
+        super().__init__(redact(message))
+
+
+def redact(text):
+    """'... organization `org_01kmwa...` ...' -> '... organization `org_[redacted]` ...'"""
+    return re.sub(r"\b(org|user|proj|acct)[-_][A-Za-z0-9]{6,}", r"\1_[redacted]", str(text))
 
 
 def load_config():

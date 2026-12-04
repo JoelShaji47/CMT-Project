@@ -28,11 +28,23 @@ Return ONLY a JSON object with exactly these keys:
   "review_reasons": []        // why needs_review is true; empty if false
 }}
 
+What each tag means:
+- woodworking: working with wood: carpentry, furniture, shelves, wooden objects.
+- electronics: building or fixing electronic circuits: soldering, Arduino, circuits, radios, studying electronics.
+  General repair of gadgets or appliances is "repair", not electronics. Writing code is "software", not electronics.
+- 3d_printing: 3D printers, printing parts, designing parts in CAD to print them. CAD alone is not "software".
+- laser_cutting: laser cutters and laser engraving.
+- textiles: sewing, knitting, embroidery, pattern cutting, fabric and clothes.
+- metalwork: welding, metal fabrication, fitting, knife making, working with metal.
+- software: programming and writing code or scripts.
+- repair: fixing or restoring broken things such as gadgets, appliances or toys.
+
 Rules:
 - Tags describe skills or interests the applicant actually wants to use. If they say they do NOT
   want something ("I don't want to do woodwork", "software is my day job, here I only want to weld"),
   do not tag it. Use the project idea only if the experience gives no tags.
 - Every evidence quote must be copied word for word from the named field. Never paraphrase.
+  Very long fields may be shortened with an "[... characters omitted ...]" marker: never quote across it.
 - The summary must not judge eligibility or make a decision: never write words like approve, accept,
   reject, decline, eligible, or "book an induction".
 - Set needs_review to true only when a person should read the original, for example: the text is
@@ -44,6 +56,23 @@ Rules:
   say so in review_reasons."""
 
 
+MAX_FIELD_CHARS = 1500  # about 400 tokens; free tiers limit tokens per request/minute
+
+
+def shorten(text, limit=MAX_FIELD_CHARS):
+    """Very long text keeps its START and END with a marker in between.
+
+    Why both ends: a real request can be buried at the end of a long ramble
+    ("...What I actually want is to learn to sew."). A huge field ("LED LED LED..." x 1000s)
+    would otherwise be rejected by the API as too large. guard.py still flags long text
+    for a person, so nothing is hidden from staff.
+    """
+    if len(text) <= limit:
+        return text
+    half = (limit - 30) // 2
+    return text[:half] + f" [... {len(text) - 2 * half} characters omitted ...] " + text[-half:]
+
+
 def build_messages(fields, requested_areas):
     """Chat messages for one application.
 
@@ -52,9 +81,9 @@ def build_messages(fields, requested_areas):
     """
     payload = {
         "requested_areas": requested_areas,
-        "experience": fields.get("experience", ""),
-        "project_idea": fields.get("project_idea", ""),
-        "availability.notes": fields.get("availability.notes", ""),
+        "experience": shorten(fields.get("experience", "")),
+        "project_idea": shorten(fields.get("project_idea", "")),
+        "availability.notes": shorten(fields.get("availability.notes", "")),
     }
     data = json.dumps(payload, ensure_ascii=False, indent=1)
     # "</" -> "<\/" (same text in JSON) so applicant text cannot fake a closing </applicant_text> tag.
