@@ -30,7 +30,8 @@ Return ONLY a JSON object with exactly these keys:
 
 What each tag means:
 - woodworking: working with wood: carpentry, furniture, shelves, wooden objects.
-- electronics: building or fixing electronic circuits: soldering, Arduino, circuits, radios, studying electronics.
+- electronics: building or fixing electronic circuits: soldering, Arduino, circuits, studying electronics,
+  and radios or other electronic devices (also when repairing them, in any language).
   General repair of gadgets or appliances is "repair", not electronics. Writing code is "software", not electronics.
 - 3d_printing: 3D printers, printing parts, designing parts in CAD to print them. CAD alone is not "software".
 - laser_cutting: laser cutters and laser engraving.
@@ -42,7 +43,9 @@ What each tag means:
 Rules:
 - Tags describe skills or interests the applicant actually wants to use. If they say they do NOT
   want something ("I don't want to do woodwork", "software is my day job, here I only want to weld"),
-  do not tag it. Use the project idea only if the experience gives no tags.
+  do not tag it.
+- Choose tags from the experience field. Look at the project idea ONLY if the experience gives no tags
+  at all; do not add extra tags because of words in the project idea (e.g. "sensors", "hardware").
 - Every evidence quote must be copied word for word from the named field. Never paraphrase.
   Very long fields may be shortened with an "[... characters omitted ...]" marker: never quote across it.
 - The summary must not judge eligibility or make a decision: never write words like approve, accept,
