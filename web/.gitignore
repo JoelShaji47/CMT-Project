@@ -1,0 +1,3 @@
+# Downloaded packages: recreated by "npm install". dist/ is NOT ignored: it is the built page
+# the Python server serves, committed so the app runs without Node.
+node_modules/

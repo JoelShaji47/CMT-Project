@@ -139,3 +139,9 @@ def test_input_folder_found_from_run_info_and_app_works_without_it(output_dir, t
     rows = client.get("/api/applications").json()
     assert len(rows) == 205 and rows[0]["name"] == ""  # still usable, just without originals
     assert client.get("/api/applications/APP-24485").json()["application"] is None
+
+
+def test_built_page_is_served_without_node(client):
+    """web/dist is committed, so the page works with only Python installed."""
+    page = client.get("/")
+    assert page.status_code == 200 and '<div id="root">' in page.text
