@@ -70,3 +70,14 @@ def test_offline_report_end_to_end(tmp_path):
     assert "| laser_cutting | 0 | n/a |" in text
     raw = [json.loads(line) for line in open(tmp_path / "eval_results.jsonl", encoding="utf-8")]
     assert len(raw) == 60 and {r["run"] for r in raw} == {1, 2}
+
+
+def test_resume_redoes_runs_with_fallbacks(tmp_path):
+    """A run where the model hit its daily limit must not be reused as if it were a model run."""
+    raw = tmp_path / "eval_results.jsonl"
+    rows = [{"id": sid, "tags": [], "review": False, "seconds": 1, "drafted_by": "llm",
+             "error": False, "drafter": "m", "run": 1} for sid in "ABC"]
+    rows += [{"id": sid, "tags": [], "review": False, "seconds": 0, "drafted_by": "offline-fallback",
+              "error": sid != "A", "drafter": "m", "run": 2} for sid in "ABC"]
+    raw.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    assert len(evaluate.load_finished_runs(raw, "m", 3)) == 1  # run 2 had fallbacks: redo it

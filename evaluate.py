@@ -72,7 +72,11 @@ def run_drafter(samples, client, runs, finished=None, on_run_done=None):
 
 
 def load_finished_runs(raw_path, drafter, sample_count):
-    """Complete runs saved earlier for this drafter (used by --resume)."""
+    """Complete runs saved earlier for this drafter (used by --resume).
+
+    A run counts only if it is complete AND no draft fell back to offline: a run cut short
+    by a rate limit would otherwise be reused and score the offline drafter as the model.
+    """
     if not Path(raw_path).is_file():
         return []
     by_run = {}
@@ -83,10 +87,11 @@ def load_finished_runs(raw_path, drafter, sample_count):
                 by_run.setdefault(record["run"], []).append(record)
     finished = []
     for number in sorted(by_run):
-        if number != len(finished) + 1 or len(by_run[number]) != sample_count:
-            break  # only use runs 1, 2, 3... that are complete
+        run = by_run[number]
+        if number != len(finished) + 1 or len(run) != sample_count or any(r["error"] for r in run):
+            break  # only use runs 1, 2, 3... that are complete and clean
         finished.append([{k: r[k] for k in ("id", "tags", "review", "seconds", "drafted_by", "error")}
-                         for r in by_run[number]])
+                         for r in run])
     return finished
 
 
@@ -174,7 +179,9 @@ def section(name, s):
     lines = [f"## {name}", ""]
     if s["fallbacks"]:
         lines += [f"> Note: {s['fallbacks']} of {s['drafts']} drafts fell back to the offline drafter "
-                  f"because the model failed; they are included in the numbers below.", ""]
+                  f"because the model failed; they are included in the numbers below, so these numbers "
+                  f"partly measure the offline drafter. Re-run with `--resume` when the provider is "
+                  f"available: runs with fallbacks are redone.", ""]
     lines += [
         "### 1. Agreement with the staff member",
         "",
