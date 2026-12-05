@@ -1,13 +1,15 @@
-// The whole page: header, tabs, and which view is showing.
+// The whole page: top bar, tabs, and which view is showing.
 //
 // The view is kept in the address bar after "#" (e.g. #/app/APP-20335), so the browser's
-// back button works and a refresh stays on the same application. Filters live here (not in
-// the list) so they are still set when you come back from an application.
+// back button works and a refresh stays on the same application. Filters and the order of
+// the filtered list live here (not in the list), so they survive opening an application and
+// the detail page can offer "previous / next" through the same list.
 import { useEffect, useState } from "react";
 import { getJSON } from "./api.js";
 import ApplicationList, { EMPTY_FILTERS } from "./ApplicationList.jsx";
 import ApplicationDetail from "./ApplicationDetail.jsx";
 import Excluded from "./Excluded.jsx";
+import Icon from "./icons.jsx";
 
 function currentView() {
   const hash = window.location.hash;
@@ -20,10 +22,11 @@ export default function App() {
   const [view, setView] = useState(currentView());
   const [summary, setSummary] = useState(null);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [listIds, setListIds] = useState([]); // ids in the filtered list, in order
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const onHashChange = () => setView(currentView());
+    const onHashChange = () => { setView(currentView()); window.scrollTo(0, 0); };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
@@ -36,43 +39,60 @@ export default function App() {
   const counts = summary?.counts;
   const info = summary?.run_info ?? {};
   return (
-    <div className="page">
-      <header className="header">
-        <div>
-          <h1>Brasswork application review</h1>
-          <p className="muted">
-            The model drafts. A person decides.
-            {info.as_of && <> · Rules judged as of {info.as_of}</>}
-            {" · "}Drafts by {info.model ? <code>{info.model}</code> : "the offline drafter"}
-          </p>
+    <div className="app">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <a href="#/" className="brand">
+            <span className="brand-mark">B</span>
+            <span>
+              <span className="brand-name">Brasswork</span>
+              <span className="brand-sub">Application review</span>
+            </span>
+          </a>
+          <nav className="nav">
+            <a href="#/" className={view.name !== "excluded" ? "nav-link active" : "nav-link"}>
+              <Icon name="inbox" /> Applications
+              {counts && <span className="nav-count">{counts.applications}</span>}
+            </a>
+            <a href="#/excluded" className={view.name === "excluded" ? "nav-link active" : "nav-link"}>
+              <Icon name="archive" /> Rejected &amp; superseded
+              {counts && <span className="nav-count">{counts.rejected + counts.superseded}</span>}
+            </a>
+          </nav>
+          <div className="topbar-right">
+            <span className="run-chip" title="Drafts in this run were written by">
+              <Icon name="sparkles" size={14} />
+              {info.model || "offline drafter"}
+            </span>
+            <a className="btn btn-primary" href="/api/decisions.csv" download>
+              <Icon name="download" /> Export decisions.csv
+            </a>
+          </div>
         </div>
-        <a className="button" href="/api/decisions.csv" download>
-          Export decisions.csv
-        </a>
       </header>
 
-      <nav className="tabs">
-        <a href="#/" className={view.name !== "excluded" ? "tab active" : "tab"}>
-          Applications {counts && `(${counts.decided} of ${counts.applications} decided)`}
-        </a>
-        <a href="#/excluded" className={view.name === "excluded" ? "tab active" : "tab"}>
-          Rejected &amp; superseded {counts && `(${counts.rejected + counts.superseded})`}
-        </a>
-      </nav>
+      <main className="container">
+        {error && <div className="banner banner-error"><Icon name="alert" /> Could not reach the server: {error}</div>}
+        {summary && !summary.originals_found && (
+          <div className="banner banner-warn">
+            <Icon name="alert" /> The original applications were not found, so names and the applicants' own
+            text are missing. Restart with <code>--input &lt;data folder&gt;</code>.
+          </div>
+        )}
 
-      {error && <p className="error">Could not reach the server: {error}</p>}
-      {summary && !summary.originals_found && (
-        <p className="warning">
-          The original applications were not found, so names and the applicants' own text are
-          missing. Restart with <code>--input &lt;data folder&gt;</code>.
-        </p>
-      )}
+        {summary && view.name === "list" && (
+          <ApplicationList summary={summary} filters={filters} setFilters={setFilters} onRows={setListIds} />
+        )}
+        {summary && view.name === "detail" && (
+          <ApplicationDetail id={view.id} summary={summary} listIds={listIds} />
+        )}
+        {view.name === "excluded" && <Excluded />}
 
-      {summary && view.name === "list" && (
-        <ApplicationList summary={summary} filters={filters} setFilters={setFilters} />
-      )}
-      {summary && view.name === "detail" && <ApplicationDetail id={view.id} summary={summary} />}
-      {view.name === "excluded" && <Excluded />}
+        <footer className="footer">
+          The model drafts. A person decides.
+          {info.as_of && <> · Rules judged as of {info.as_of}</>}
+        </footer>
+      </main>
     </div>
   );
 }

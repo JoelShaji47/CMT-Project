@@ -6,7 +6,8 @@
 // This file never uses dangerouslySetInnerHTML.
 import { useEffect, useState } from "react";
 import { getJSON, postJSON } from "./api.js";
-import { DecisionBadge, ResultBadge } from "./badges.jsx";
+import { Avatar, Chips, DecisionBadge, ResultBadge } from "./badges.jsx";
+import Icon from "./icons.jsx";
 
 // Any value as display text. The data can have odd shapes (a number where text is expected,
 // a list, null), so nothing here assumes the type.
@@ -19,55 +20,91 @@ function show(value) {
 
 const asList = (value) => (Array.isArray(value) ? value : []);
 const asObject = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
+const when = (iso) => { const d = new Date(iso); return isNaN(d) ? show(iso) : d.toLocaleString(); };
 
-export default function ApplicationDetail({ id, summary }) {
+export default function ApplicationDetail({ id, summary, listIds }) {
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    setDetail(null);
+    setDetail(null); setError("");
     getJSON(`/api/applications/${encodeURIComponent(id)}`).then(setDetail).catch((e) => setError(e.message));
   }, [id]);
 
-  if (error) return <p className="error">{error} <a href="#/">Back to the list</a></p>;
-  if (!detail) return <p className="muted">Loading…</p>;
+  // Previous / next through the list as it was filtered.
+  const index = listIds.indexOf(id);
+  const go = (otherId) => { window.location.hash = `#/app/${encodeURIComponent(otherId)}`; };
 
+  const nav = (
+    <div className="detail-nav">
+      <a href="#/" className="btn btn-ghost"><Icon name="back" /> All applications</a>
+      {index >= 0 && (
+        <div className="pager">
+          <span className="muted">{index + 1} of {listIds.length}</span>
+          <button type="button" className="btn btn-icon" disabled={index === 0} onClick={() => go(listIds[index - 1])}
+                  aria-label="Previous application"><Icon name="left" /></button>
+          <button type="button" className="btn btn-icon" disabled={index === listIds.length - 1}
+                  onClick={() => go(listIds[index + 1])} aria-label="Next application"><Icon name="right" /></button>
+        </div>
+      )}
+    </div>
+  );
+
+  if (error) return <section>{nav}<div className="banner banner-error"><Icon name="alert" /> {error}</div></section>;
+  if (!detail) return <section>{nav}<div className="card loading">Loading…</div></section>;
+
+  const application = detail.application;
+  const applicant = asObject(application?.applicant);
+  const name = application ? show(applicant.name) : "Unknown applicant";
   return (
     <section>
-      <p><a href="#/">← Back to the list</a></p>
-      <h2>
-        {detail.application_id}
-        {detail.application && <> · {show(asObject(detail.application.applicant).name)}</>}
-      </h2>
-      <div className="columns">
-        <div>
-          <ApplicationPanel application={detail.application} replaced={detail.replaced} />
-          <RulesPanel checks={detail.rule_checks} areas={detail.areas} />
+      {nav}
+      <div className="card hero">
+        <Avatar name={name} size={56} />
+        <div className="hero-main">
+          <h1 className="hero-name">{name}</h1>
+          <div className="hero-meta">
+            <span className="chip chip-mono">{detail.application_id}</span>
+            {application && <span>{show(application.channel)}</span>}
+            {application && <span>Submitted {when(application.submitted_at)}</span>}
+            {detail.replaced.length > 0 && <span>Replaces {detail.replaced.join(", ")}</span>}
+          </div>
         </div>
-        <div>
-          <DraftPanel draft={detail.draft} />
-          <DecisionPanel detail={detail} labels={summary.decisions}
-                         onSaved={(history) => setDetail({ ...detail, decisions: history, current_decision: history.at(-1) })} />
+        <div className="hero-side">
+          <span className="hero-side-label">Decision</span>
+          <DecisionBadge decision={detail.current_decision?.decision} labels={summary.decisions} />
+        </div>
+      </div>
+
+      <div className="detail-grid">
+        <div className="stack">
+          <ApplicationCard application={application} />
+          <RulesCard checks={detail.rule_checks} areas={detail.areas} />
+        </div>
+        <div className="stack">
+          <DraftCard draft={detail.draft} />
+          <DecisionCard detail={detail} labels={summary.decisions}
+                        onSaved={(history) => setDetail({ ...detail, decisions: history, current_decision: history.at(-1) })} />
         </div>
       </div>
     </section>
   );
 }
 
-function Field({ label, children }) {
+function Row({ label, children }) {
   return (
-    <div className="field">
-      <div className="label">{label}</div>
-      <div>{children}</div>
+    <div className="kv">
+      <div className="kv-label">{label}</div>
+      <div className="kv-value">{children}</div>
     </div>
   );
 }
 
-function ApplicationPanel({ application, replaced }) {
+function ApplicationCard({ application }) {
   if (!application) {
     return (
-      <div className="panel">
-        <h3>Application</h3>
+      <div className="card">
+        <div className="card-head"><h2>Application</h2></div>
         <p className="muted">The original application was not found (input folder missing).</p>
       </div>
     );
@@ -77,119 +114,152 @@ function ApplicationPanel({ application, replaced }) {
   const availability = asObject(application.availability);
   const emergency = asObject(application.emergency_contact);
   return (
-    <div className="panel">
-      <h3>Application <span className="muted small">(what the applicant wrote)</span></h3>
-      <Field label="Name">{show(applicant.name)}</Field>
-      <Field label="Contact">{show(applicant.email)} · {show(applicant.phone)}</Field>
-      <Field label="Date of birth">
-        {show(applicant.date_of_birth)}
-        {applicant.stated_age !== undefined && <> (stated age {show(applicant.stated_age)})</>}
-      </Field>
-      <Field label="Guardian">
-        {guardian && typeof guardian === "object" && !Array.isArray(guardian)
-          ? Object.entries(guardian).map(([k, v]) => `${k}: ${show(v)}`).join(" · ")
-          : show(guardian)}
-      </Field>
-      <Field label="Submitted">{show(application.submitted_at)} · {show(application.channel)}</Field>
-      <Field label="Requested areas">{asList(application.requested_areas).map(show).join(", ") || "—"}</Field>
-      <Field label="Experience"><p className="text">{show(application.experience)}</p></Field>
-      <Field label="Project idea"><p className="text">{show(application.project_idea)}</p></Field>
-      <Field label="Availability">
-        <div>Time zone: {show(availability.timezone)}</div>
-        <ul className="compact">
-          {asList(availability.windows).map((w, i) => {
-            const win = asObject(w);
-            return <li key={i}>{show(win.day)} {show(win.from)}–{show(win.to)}</li>;
-          })}
-        </ul>
-        {availability.notes && <p className="text">Notes: {show(availability.notes)}</p>}
-      </Field>
-      <Field label="Inductions done">
-        {asList(application.inductions).length === 0 ? "none" : (
-          <ul className="compact">
-            {asList(application.inductions).map((ind, i) => (
-              <li key={i}>{show(asObject(ind).induction)} on {show(asObject(ind).completed_on)}</li>
-            ))}
-          </ul>
-        )}
-      </Field>
-      <Field label="Emergency contact">
-        {show(emergency.name)} · {show(emergency.phone)} · {show(emergency.relationship)}
-      </Field>
-      {replaced.length > 0 && (
-        <Field label="Replaces earlier">{replaced.join(", ")} (same person; this is their latest)</Field>
-      )}
+    <div className="card">
+      <div className="card-head">
+        <h2>Application</h2>
+        <span className="card-hint">What the applicant wrote</span>
+      </div>
+
+      <div className="text-block">
+        <div className="text-label">Experience</div>
+        <p className="text">{show(application.experience)}</p>
+      </div>
+      <div className="text-block">
+        <div className="text-label">Project idea</div>
+        <p className="text">{show(application.project_idea)}</p>
+      </div>
+
+      <div className="kv-grid">
+        <Row label="Requested areas"><Chips items={asList(application.requested_areas).map(show)} /></Row>
+        <Row label="Email">{show(applicant.email)}</Row>
+        <Row label="Phone">{show(applicant.phone)}</Row>
+        <Row label="Date of birth">
+          {show(applicant.date_of_birth)}
+          {applicant.stated_age !== undefined && <span className="muted"> · says {show(applicant.stated_age)}</span>}
+        </Row>
+        <Row label="Guardian">
+          {guardian && typeof guardian === "object" && !Array.isArray(guardian)
+            ? Object.values(guardian).map(show).join(" · ")
+            : show(guardian)}
+        </Row>
+        <Row label="Emergency contact">
+          {[emergency.name, emergency.phone, emergency.relationship].map(show).join(" · ")}
+        </Row>
+        <Row label="Inductions done">
+          {asList(application.inductions).length === 0 ? <span className="muted">None</span> : (
+            <span className="chips">
+              {asList(application.inductions).map((ind, i) => (
+                <span key={i} className="chip">{show(asObject(ind).induction)} · {show(asObject(ind).completed_on)}</span>
+              ))}
+            </span>
+          )}
+        </Row>
+        <Row label="Availability">
+          <div className="muted small">Time zone: {show(availability.timezone)}</div>
+          <span className="chips">
+            {asList(availability.windows).map((w, i) => {
+              const win = asObject(w);
+              return <span key={i} className="chip"><Icon name="clock" size={12} /> {show(win.day)} {show(win.from)}–{show(win.to)}</span>;
+            })}
+          </span>
+          {availability.notes && <p className="text small">“{show(availability.notes)}”</p>}
+        </Row>
+      </div>
     </div>
   );
 }
 
-function RulesPanel({ checks, areas }) {
+function RulesCard({ checks, areas }) {
   // Group the rows by area, keeping the pipeline's order.
   const byArea = {};
   for (const check of checks) (byArea[check.area_id] ??= []).push(check);
   return (
-    <div className="panel">
-      <h3>Rule results <span className="muted small">(checked by code, not by the model)</span></h3>
+    <div className="card">
+      <div className="card-head">
+        <h2><Icon name="shield" /> Rule checks</h2>
+        <span className="card-hint">Checked by code, not by the model</span>
+      </div>
       {checks.length === 0 && <p className="muted">No rule checks.</p>}
       {Object.entries(byArea).map(([areaId, rows]) => (
         <div key={areaId} className="area">
-          <h4>{areas[areaId] ? `${areas[areaId]} (${areaId})` : areaId}</h4>
-          <table className="plain">
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.check}>
-                  <td className="check">{row.check}</td>
-                  <td><ResultBadge result={row.result} /></td>
-                  <td>{row.detail}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="area-head">
+            <span className="area-name">{areas[areaId] ?? areaId}</span>
+            <span className="chip chip-mono">{areaId}</span>
+          </div>
+          {rows.map((row) => (
+            <div key={row.check} className={`check-row check-${row.result}`}>
+              <ResultBadge result={row.result} />
+              <span className="check-name">{row.check.replace("_", " ")}</span>
+              <span className="check-detail">{row.detail}</span>
+            </div>
+          ))}
         </div>
       ))}
     </div>
   );
 }
 
-function DraftPanel({ draft }) {
-  const writer = draft.drafted_by === "llm" ? `language model ${draft.model}`
-    : draft.drafted_by === "offline-fallback" ? "the offline drafter (the model failed for this one)"
-    : "the offline drafter (no model)";
+function DraftCard({ draft }) {
+  const writer = draft.drafted_by === "llm" ? draft.model
+    : draft.drafted_by === "offline-fallback" ? "offline drafter (the model failed for this one)"
+    : "offline drafter (no model)";
   return (
-    <div className="panel draft">
-      <div className="draft-label">AI DRAFT · a suggestion only, not a decision</div>
+    <div className="card draft">
+      <div className="draft-top">
+        <span className="draft-label"><Icon name="sparkles" size={14} /> AI draft</span>
+        <span className="draft-note">A suggestion only, not a decision</span>
+      </div>
       <p className="muted small">Written by {writer}. Check it against the application.</p>
 
       {draft.needs_review && (
-        <div className="review-box">
-          <strong>Read the original text yourself.</strong>
-          <ul className="compact">{asList(draft.review_reasons).map((r, i) => <li key={i}>{show(r)}</li>)}</ul>
+        <div className="callout">
+          <Icon name="eye" size={18} />
+          <div>
+            <strong>Read the original text yourself</strong>
+            <ul>{asList(draft.review_reasons).map((r, i) => <li key={i}>{show(r)}</li>)}</ul>
+          </div>
         </div>
       )}
-      <Field label="Summary"><p className="text">{show(draft.summary)}</p></Field>
-      <Field label="Tags">{asList(draft.tags).join(", ") || "none"}</Field>
-      <Field label="Suggested areas">
-        {asList(draft.suggested_areas).length === 0 ? "none" : (
-          <ul className="compact">
-            {asList(draft.suggested_areas).map((s, i) => <li key={i}><b>{show(s.area_id)}</b>: {show(s.reason)}</li>)}
-          </ul>
-        )}
-      </Field>
-      <Field label="Evidence (exact quotes)">
-        {asList(draft.evidence).length === 0 ? "none" : asList(draft.evidence).map((e, i) => (
-          <blockquote key={i}><span className="muted small">{show(e.field)}:</span> “{show(e.quote)}”</blockquote>
-        ))}
-      </Field>
-      <Field label="Questions for staff">
-        {asList(draft.questions_for_staff).length === 0 ? "none" : (
-          <ul className="compact">{asList(draft.questions_for_staff).map((q, i) => <li key={i}>{show(q)}</li>)}</ul>
-        )}
-      </Field>
+
+      <p className="draft-summary">{show(draft.summary)}</p>
+
+      <div className="draft-section">
+        <div className="text-label">Tags</div>
+        <Chips items={asList(draft.tags)} kind="chip-tag" />
+      </div>
+      {asList(draft.suggested_areas).length > 0 && (
+        <div className="draft-section">
+          <div className="text-label">Suggested areas</div>
+          {asList(draft.suggested_areas).map((s, i) => (
+            <div key={i} className="suggest"><span className="chip chip-mono">{show(s.area_id)}</span> {show(s.reason)}</div>
+          ))}
+        </div>
+      )}
+      {asList(draft.evidence).length > 0 && (
+        <div className="draft-section">
+          <div className="text-label">Evidence · exact quotes</div>
+          {asList(draft.evidence).map((e, i) => (
+            <blockquote key={i}>
+              <Icon name="quote" size={12} className="quote-icon" />
+              {show(e.quote)}
+              <span className="quote-field">{show(e.field)}</span>
+            </blockquote>
+          ))}
+        </div>
+      )}
+      {asList(draft.questions_for_staff).length > 0 && (
+        <div className="draft-section">
+          <div className="text-label">Questions for staff</div>
+          <ul className="questions">{asList(draft.questions_for_staff).map((q, i) => <li key={i}>{show(q)}</li>)}</ul>
+        </div>
+      )}
     </div>
   );
 }
 
-function DecisionPanel({ detail, labels, onSaved }) {
+const OPTION_ICON = { book_induction: "check", ask_for_info: "help", decline: "x" };
+
+function DecisionCard({ detail, labels, onSaved }) {
   const [decision, setDecision] = useState("");
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
@@ -197,6 +267,9 @@ function DecisionPanel({ detail, labels, onSaved }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // A different application: start with an empty form.
+  useEffect(() => { setDecision(""); setReason(""); setNote(""); setMessage(""); setError(""); }, [detail.application_id]);
 
   async function submit(event) {
     event.preventDefault();
@@ -222,54 +295,64 @@ function DecisionPanel({ detail, labels, onSaved }) {
 
   const current = detail.current_decision;
   return (
-    <div className="panel decision">
-      <h3>Your decision</h3>
-      <p>
-        Current: <DecisionBadge decision={current?.decision} labels={labels} />
-        {current && <span className="muted small"> by {current.reviewer}, {new Date(current.decided_at).toLocaleString()}</span>}
-      </p>
+    <div className="card decision-card">
+      <div className="card-head">
+        <h2>Your decision</h2>
+        {current && <span className="card-hint">Changing it keeps the history</span>}
+      </div>
 
       <form onSubmit={submit}>
-        <fieldset>
-          <legend>{current ? "Change the decision" : "Record a decision"}</legend>
+        <div className="options" role="radiogroup" aria-label="Decision">
           {Object.entries(labels).map(([key, label]) => (
-            <label key={key} className="choice">
-              <input type="radio" name="decision" value={key} checked={decision === key}
-                     onChange={() => setDecision(key)} />
-              {label}{key === "decline" && " (with a reason)"}
+            <label key={key} className={`option option-${key}${decision === key ? " selected" : ""}`}>
+              <input type="radio" name="decision" value={key} checked={decision === key} onChange={() => setDecision(key)} />
+              <span className="option-icon"><Icon name={OPTION_ICON[key]} size={18} /></span>
+              <span className="option-label">{label}</span>
+              {key === "decline" && <span className="option-sub">with a reason</span>}
             </label>
           ))}
-        </fieldset>
-        <label className="block">
-          Reason {decision === "decline" ? <b>(required)</b> : <span className="muted">(optional)</span>}
-          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={2000} />
+        </div>
+
+        <label className="field">
+          <span>Reason {decision === "decline" ? <b className="req">required</b> : <span className="muted">optional</span>}</span>
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={2000}
+                    placeholder={decision === "decline" ? "Why is this application declined?" : ""} />
         </label>
-        <label className="block">
-          Note <span className="muted">(optional, e.g. what to ask, which areas)</span>
+        <label className="field">
+          <span>Note <span className="muted">optional · e.g. what to ask, which areas</span></span>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={2000} />
         </label>
-        <label className="block">
-          Your name
-          <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} maxLength={100} />
-        </label>
-        <button type="submit" className="button" disabled={saving}>{saving ? "Saving…" : "Record decision"}</button>
-        {error && <p className="error">{error}</p>}
-        {message && <p className="ok">{message}</p>}
+        <div className="submit-row">
+          <label className="field field-inline">
+            <span>Your name</span>
+            <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} maxLength={100} placeholder="e.g. Asha" />
+          </label>
+          <button type="submit" className="btn btn-primary btn-lg" disabled={saving}>
+            {saving ? "Saving…" : current ? "Change decision" : "Record decision"}
+          </button>
+        </div>
+        {error && <div className="banner banner-error"><Icon name="alert" /> {error}</div>}
+        {message && <div className="banner banner-ok"><Icon name="check" /> {message}</div>}
       </form>
 
-      <h4>History</h4>
-      {detail.decisions.length === 0 ? <p className="muted">No decisions yet.</p> : (
-        <ol className="history" reversed>
-          {[...detail.decisions].reverse().map((row) => (
-            <li key={row.id}>
-              <DecisionBadge decision={row.decision} labels={labels} />{" "}
-              <span className="muted small">by {row.reviewer}, {new Date(row.decided_at).toLocaleString()}</span>
-              {row.reason && <div>Reason: {row.reason}</div>}
-              {row.note && <div>Note: {row.note}</div>}
-            </li>
-          ))}
-        </ol>
-      )}
+      <div className="history">
+        <div className="text-label">History</div>
+        {detail.decisions.length === 0 ? <p className="muted small">No decisions yet.</p> : (
+          <ol className="timeline">
+            {[...detail.decisions].reverse().map((row, i) => (
+              <li key={row.id} className={i === 0 ? "latest" : ""}>
+                <div className="timeline-top">
+                  <DecisionBadge decision={row.decision} labels={labels} />
+                  {i === 0 && <span className="current-tag">current</span>}
+                </div>
+                <div className="muted small">{row.reviewer} · {when(row.decided_at)}</div>
+                {row.reason && <div className="small">Reason: {row.reason}</div>}
+                {row.note && <div className="small">Note: {row.note}</div>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </div>
   );
 }
