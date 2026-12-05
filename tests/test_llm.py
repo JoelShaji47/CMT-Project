@@ -259,9 +259,42 @@ def test_fallback_settings_are_optional(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "main-model")
     for name in ("BASE_URL", "MODEL", "API_KEY"):
         monkeypatch.delenv("LLM_FALLBACK_" + name, raising=False)
+    monkeypatch.delenv("LLM_API_KEY_2", raising=False)
     assert [c.model for c in make_clients(False)] == ["main-model"]
     monkeypatch.setenv("LLM_FALLBACK_BASE_URL", "https://backup.test/v1")
     monkeypatch.setenv("LLM_FALLBACK_MODEL", "backup-model")
     assert [c.model for c in make_clients(False)] == ["main-model", "backup-model"]
     assert [c.model for c in make_clients(False, with_fallback=False)] == ["main-model"]
     assert load_config("LLM_FALLBACK_")[1] == [] and make_clients(True) == []
+
+
+def test_second_key_for_the_same_model_takes_over(monkeypatch):
+    """Key 1 hits its daily limit; key 2 (same model) carries on, before any backup provider."""
+    from brasswork.cli import draft_all, make_clients
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)  # ignore any local .env
+    monkeypatch.setenv("LLM_BASE_URL", "https://main.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "main-model")
+    monkeypatch.setenv("LLM_API_KEY", "KEY-1")
+    monkeypatch.setenv("LLM_API_KEY_2", "KEY-2")
+    monkeypatch.setenv("LLM_FALLBACK_BASE_URL", "https://backup.test/v1")
+    monkeypatch.setenv("LLM_FALLBACK_MODEL", "backup-model")
+    assert [c.model for c in make_clients(False)] == ["main-model", "main-model", "backup-model"]
+    assert [c.model for c in make_clients(False, with_fallback=False)] == ["main-model", "main-model"]
+
+    keys_used = []
+
+    def handler(request):
+        key = request.headers["authorization"]
+        keys_used.append(key)
+        if key == "Bearer KEY-1":
+            return httpx.Response(429, json={"error": {"message": "Rate limit reached for tokens per day (TPD)"}})
+        return reply(json.dumps(GOOD))
+
+    first = LLMClient("https://main.test/v1", "main-model", "KEY-1", transport=httpx.MockTransport(handler))
+    second = LLMClient("https://main.test/v1", "main-model", "KEY-2", transport=httpx.MockTransport(handler))
+    current = [{"line": i, "app": dict(APP, application_id=f"APP-{i}")} for i in range(4)]
+    drafts, _, errors = draft_all(current, AREAS, [first, second])
+    assert keys_used.count("Bearer KEY-1") == 1  # switched off after its first daily-limit reply
+    assert keys_used.count("Bearer KEY-2") == 4
+    assert all(d["drafted_by"] == "llm" and d["model"] == "main-model" for d in drafts)
+    assert len(errors) == 1

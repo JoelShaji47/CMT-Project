@@ -22,6 +22,8 @@ All notable changes to this project. Versions match git tags.
   and writes `output/eval.md`; each run is saved as it finishes and `--resume` continues
   (runs where drafts fell back to offline are redone, not reused).
 - Retries are logged with their reason, so slow runs can be explained.
+- Optional second key `LLM_API_KEY_2` for the same model: tried after the first key and
+  before the backup provider; also used by `evaluate.py`.
 - Optional backup provider (`LLM_FALLBACK_BASE_URL`, `LLM_FALLBACK_MODEL`, `LLM_FALLBACK_API_KEY`)
   tried when the main model fails; one circuit breaker per model; `run_info.json` counts drafts
   per model.

@@ -43,12 +43,14 @@ def relative_input_path(input_dir, output_dir):
 
 
 def make_clients(offline, with_fallback=True):
-    """LLM clients to try in order: [main] or [main, backup]; [] means offline drafting.
+    """LLM clients to try in order: main, then second key, then backup; [] means offline.
 
     With --offline we return [] BEFORE importing anything network-related, so offline
     mode cannot make a network call and never reads a key. Otherwise we read
     LLM_BASE_URL / LLM_MODEL / LLM_API_KEY (from the environment, or a local .env file),
-    plus the optional backup LLM_FALLBACK_BASE_URL / LLM_FALLBACK_MODEL / LLM_FALLBACK_API_KEY.
+    plus two optional extras: LLM_API_KEY_2 (a second key for the same model) and a backup
+    provider LLM_FALLBACK_BASE_URL / LLM_FALLBACK_MODEL / LLM_FALLBACK_API_KEY.
+    with_fallback=False leaves out the backup provider (a different model) but keeps key 2.
     """
     if offline:
         return []
@@ -62,6 +64,11 @@ def make_clients(offline, with_fallback=True):
               f"(use --offline to silence this)", file=sys.stderr)
         return []
     clients = [LLMClient(config["base_url"], config["model"], config["api_key"])]
+    # Optional second key for the SAME provider and model: it takes over when the first
+    # key reaches its daily limit. Same model, so drafts and scores stay comparable.
+    second_key = os.environ.get("LLM_API_KEY_2", "").strip()
+    if second_key:
+        clients.append(LLMClient(config["base_url"], config["model"], second_key))
     backup, backup_missing = load_config("LLM_FALLBACK_")
     if with_fallback and not backup_missing:
         clients.append(LLMClient(backup["base_url"], backup["model"], backup["api_key"]))

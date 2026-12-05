@@ -48,19 +48,20 @@ def load_sample(path):
 
 # ---------- running ----------
 
-def run_drafter(samples, client, runs, finished=None, on_run_done=None):
+def run_drafter(samples, clients, runs, finished=None, on_run_done=None):
     """Draft every sample `runs` times. Returns a list of runs; each run is a list of
     {"id", "tags", "review", "seconds", "drafted_by", "error"} in sample order.
 
+    clients:     model clients to try in order (key 1, key 2); empty or None = offline drafter
     finished:    runs already done earlier (from --resume); only the missing ones are drafted
     on_run_done: called with (run_number, results) after each new run, so results are saved
                  straight away and an interruption loses at most the run in progress
     """
     all_runs = list(finished or [])[:runs]
     for number in range(len(all_runs) + 1, runs + 1):
-        if client is not None:
-            print(f"run {number}/{runs} with {client.model}", file=sys.stderr)
-        drafts, seconds, _ = draft_all([{"app": s["app"]} for s in samples], {}, [client] if client else [])
+        if clients:
+            print(f"run {number}/{runs} with {clients[0].model}", file=sys.stderr)
+        drafts, seconds, _ = draft_all([{"app": s["app"]} for s in samples], {}, list(clients or []))
         results = [{"id": s["id"], "tags": sorted(d["tags"]), "review": d["needs_review"],
                     "seconds": t, "drafted_by": d["drafted_by"],
                     "error": d["drafted_by"] == "offline-fallback"}
@@ -278,6 +279,7 @@ def main(argv=None):
     raw_path.parent.mkdir(parents=True, exist_ok=True)
     sections = []
     # Main model only: a backup provider (LLM_FALLBACK_*) would mix two models in one score.
+    # A second key (LLM_API_KEY_2) is kept: it is the same model, only a second daily budget.
     clients = make_clients(args.offline, with_fallback=False)
     client = clients[0] if clients else None
     finished = load_finished_runs(raw_path, client.model, len(samples)) if (client and args.resume) else []
@@ -299,14 +301,15 @@ def main(argv=None):
 
     if client is not None:
         try:
-            model_runs = run_drafter(samples, client, args.runs, finished, saver(client.model))
+            model_runs = run_drafter(samples, clients, args.runs, finished, saver(client.model))
         finally:
-            client.close()
+            for c in clients:
+                c.close()
         sections.append((f"Language model: `{client.model}`", score(samples, model_runs)))
         model_note = f"Model: `{client.model}` via `LLM_BASE_URL`"
     else:
         model_note = "Model: none (offline drafter only)"
-    offline_runs = run_drafter(samples, None, args.runs, on_run_done=saver("offline"))
+    offline_runs = run_drafter(samples, [], args.runs, on_run_done=saver("offline"))
     sections.append(("Offline drafter (no model)", score(samples, offline_runs)))
 
     write_report(args.output, args.sample, args.runs, sections, model_note)
