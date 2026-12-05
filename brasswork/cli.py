@@ -42,15 +42,18 @@ def relative_input_path(input_dir, output_dir):
         return input_dir.resolve().as_posix()
 
 
-def make_client(offline):
-    """An LLM client, or None for offline drafting.
+def make_clients(offline, with_fallback=True):
+    """LLM clients to try in order: main, then second key, then backup; [] means offline.
 
-    With --offline we return None BEFORE importing anything network-related, so offline
-    mode cannot make a network call and never reads a key. Without --offline we read
-    LLM_BASE_URL / LLM_MODEL / LLM_API_KEY (from the environment, or a local .env file).
+    With --offline we return [] BEFORE importing anything network-related, so offline
+    mode cannot make a network call and never reads a key. Otherwise we read
+    LLM_BASE_URL / LLM_MODEL / LLM_API_KEY (from the environment, or a local .env file),
+    plus two optional extras: LLM_API_KEY_2 (a second key for the same model) and a backup
+    provider LLM_FALLBACK_BASE_URL / LLM_FALLBACK_MODEL / LLM_FALLBACK_API_KEY.
+    with_fallback=False leaves out the backup provider (a different model) but keeps key 2.
     """
     if offline:
-        return None
+        return []
     from dotenv import load_dotenv  # imported here on purpose: not needed offline
     from .drafting.llm import LLMClient, load_config
 
@@ -59,40 +62,66 @@ def make_client(offline):
     if missing:
         print(f"warning: {', '.join(missing)} not set; drafting offline instead "
               f"(use --offline to silence this)", file=sys.stderr)
-        return None
-    return LLMClient(config["base_url"], config["model"], config["api_key"])
+        return []
+    clients = [LLMClient(config["base_url"], config["model"], config["api_key"])]
+    # Optional second key for the SAME provider and model: it takes over when the first
+    # key reaches its daily limit. Same model, so drafts and scores stay comparable.
+    second_key = os.environ.get("LLM_API_KEY_2", "").strip()
+    if second_key:
+        second = LLMClient(config["base_url"], config["model"], second_key)
+        second.label = f"{config['model']} (key 2)"  # so log messages say which key stopped
+        clients.append(second)
+    backup, backup_missing = load_config("LLM_FALLBACK_")
+    if with_fallback and not backup_missing:
+        clients.append(LLMClient(backup["base_url"], backup["model"], backup["api_key"]))
+    return clients
 
 
-MAX_FAILURES_IN_A_ROW = 3  # then stop calling the model: it is probably down or misconfigured
+def name_of(client):
+    """How a client is named in messages: its model, plus "(key 2)" for the second key."""
+    return getattr(client, "label", client.model)
 
 
-def draft_all(current, areas, client):
+def backup_model(clients):
+    """The backup provider's model: the first client with a different model than the main one.
+    (Key 2 uses the same model, so it is not the backup.) "" when there is none."""
+    return next((c.model for c in clients[1:] if c.model != clients[0].model), "") if clients else ""
+
+
+MAX_FAILURES_IN_A_ROW = 3  # then stop calling that model: it is probably down or misconfigured
+
+
+def draft_all(current, areas, clients):
     """One finished draft per current application, plus timing and errors.
 
-    Circuit breaker: if the model fails 3 times in a row, the remaining applications are
-    drafted offline straight away (marked offline-fallback) instead of each one waiting
-    through retries. Otherwise a dead endpoint would make a 200-application run take ~45 min.
+    clients: models to try in order (main, then optional backup); [] = offline.
+    Circuit breaker, per model: after 3 failures in a row (or one "daily limit used up"
+    error) that model is not called again in this run; the next one takes over, and when
+    none are left the rest are drafted offline (marked offline-fallback). Otherwise a dead
+    endpoint would make a 200-application run take ~45 min.
     """
     drafts, seconds, errors = [], [], []
-    failures_in_a_row = 0
+    failures_in_a_row = {id(c): 0 for c in clients}  # id(): one counter per client object
     for number, item in enumerate(current, start=1):
-        use_model = client is not None and failures_in_a_row < MAX_FAILURES_IN_A_ROW
-        draft, took, error = draft_one(item["app"], areas, client if use_model else None)
-        if client is not None and not use_model:
+        usable = [c for c in clients if failures_in_a_row[id(c)] < MAX_FAILURES_IN_A_ROW]
+        draft, took, failures = draft_one(item["app"], areas, usable)
+        for client, err in failures:
+            failures_in_a_row[id(client)] += 1
+            if getattr(err, "stop_using_provider", False):  # e.g. tokens-per-day limit reached
+                failures_in_a_row[id(client)] = MAX_FAILURES_IN_A_ROW
+            if failures_in_a_row[id(client)] == MAX_FAILURES_IN_A_ROW:
+                print(f"warning: stopped using {name_of(client)} for this run after: {err}", file=sys.stderr)
+            errors.append(f"{draft['application_id']}: {name_of(client)}: {str(err) or type(err).__name__}")
+        if len(failures) < len(usable):  # a model wrote the draft: its count starts again
+            failures_in_a_row[id(usable[len(failures)])] = 0
+        if clients and not usable:  # models exist but all were switched off: still a fallback
             draft["drafted_by"] = "offline-fallback"
-            error = "model skipped after repeated failures"
-        if use_model:
-            failures_in_a_row = failures_in_a_row + 1 if error else 0  # a success resets the count
-            if failures_in_a_row == MAX_FAILURES_IN_A_ROW:
-                print(f"warning: the model failed {MAX_FAILURES_IN_A_ROW} times in a row; "
-                      f"drafting the rest offline", file=sys.stderr)
+            errors.append(f"{draft['application_id']}: every model skipped after repeated failures")
         drafts.append(draft)
         seconds.append(took)
-        if error:
-            errors.append(f"{draft['application_id']}: {error}")
-        if use_model:
-            print(f"  drafted {number}/{len(current)} ({took:.1f}s){' - fell back to offline' if error else ''}",
-                  file=sys.stderr)
+        if usable:
+            by = draft["model"] if draft["drafted_by"] == "llm" else "offline (fallback)"
+            print(f"  drafted {number}/{len(current)} ({took:.1f}s) by {by}", file=sys.stderr)
     return drafts, seconds, errors
 
 
@@ -117,11 +146,11 @@ def main(argv=None):
     for item in current:
         rule_rows.extend(check_application(item["app"], areas, as_of, slot_zone, areas_error))
     # 4. Drafts.
-    client = make_client(args.offline)
+    clients = make_clients(args.offline)
     try:
-        drafts, seconds, errors = draft_all(current, areas, client)
+        drafts, seconds, errors = draft_all(current, areas, clients)
     finally:
-        if client is not None:
+        for client in clients:
             client.close()
 
     write_csv(output_dir / "rejected.csv", REJECTED_COLUMNS, rejected)
@@ -135,12 +164,15 @@ def main(argv=None):
         "drafts_needing_review": sum(d["needs_review"] for d in drafts),
         "drafted_by": {kind: sum(d["drafted_by"] == kind for d in drafts)
                        for kind in ("llm", "offline", "offline-fallback")},
+        "drafted_by_model": {c.model: sum(d["drafted_by"] == "llm" and d["model"] == c.model for d in drafts)
+                             for c in clients},
     }
     run_info = {
         "input_dir": relative_input_path(input_dir, output_dir),
         "as_of": as_of.isoformat(),
-        "offline": client is None,
-        "model": client.model if client is not None else "",
+        "offline": not clients,
+        "model": clients[0].model if clients else "",
+        "fallback_model": backup_model(clients),
         "seconds_per_draft_mean": round(sum(seconds) / len(seconds), 3) if seconds else 0,
         "llm_errors": errors,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -155,5 +187,5 @@ def main(argv=None):
           f"({counts['drafts_needing_review']} need a person to read the original) to {output_dir}/")
     print(f"Drafted by: {counts['drafted_by']}")
     if errors:
-        print(f"warning: {len(errors)} draft(s) fell back to offline; reasons in run_info.json", file=sys.stderr)
+        print(f"warning: {len(errors)} model failure(s); reasons in run_info.json", file=sys.stderr)
     return 0
