@@ -43,6 +43,24 @@ def test_mistakes_instability_and_counts():
     assert s["seconds_p95"] == 6
 
 
+def test_resume_uses_only_complete_runs_in_order(tmp_path):
+    raw = tmp_path / "eval_results.jsonl"
+    rows = []
+    for run, count in ((1, 3), (2, 3), (3, 2)):  # run 3 was interrupted after 2 of 3 samples
+        for sid in "ABC"[:count]:
+            rows.append({"id": sid, "tags": [], "review": False, "seconds": 1, "drafted_by": "llm",
+                         "error": False, "drafter": "m", "run": run})
+    rows.append(dict(rows[0], drafter="offline"))  # other drafters are ignored
+    raw.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    finished = evaluate.load_finished_runs(raw, "m", 3)
+    assert len(finished) == 2 and all(len(run) == 3 for run in finished)
+    assert evaluate.load_finished_runs(tmp_path / "missing.jsonl", "m", 3) == []
+
+    calls = []
+    runs = evaluate.run_drafter(SAMPLES, None, 3, finished, lambda n, r: calls.append(n))
+    assert len(runs) == 3 and calls == [3]  # only the missing run 3 was drafted and saved
+
+
 def test_offline_report_end_to_end(tmp_path):
     out = tmp_path / "eval.md"
     assert evaluate.main(["--offline", "--runs", "2", "--output", str(out)]) == 0

@@ -48,19 +48,46 @@ def load_sample(path):
 
 # ---------- running ----------
 
-def run_drafter(samples, client, runs):
+def run_drafter(samples, client, runs, finished=None, on_run_done=None):
     """Draft every sample `runs` times. Returns a list of runs; each run is a list of
-    {"id", "tags", "review", "seconds", "drafted_by", "error"} in sample order."""
-    all_runs = []
-    for number in range(1, runs + 1):
+    {"id", "tags", "review", "seconds", "drafted_by", "error"} in sample order.
+
+    finished:    runs already done earlier (from --resume); only the missing ones are drafted
+    on_run_done: called with (run_number, results) after each new run, so results are saved
+                 straight away and an interruption loses at most the run in progress
+    """
+    all_runs = list(finished or [])[:runs]
+    for number in range(len(all_runs) + 1, runs + 1):
         if client is not None:
             print(f"run {number}/{runs} with {client.model}", file=sys.stderr)
         drafts, seconds, _ = draft_all([{"app": s["app"]} for s in samples], {}, client)
-        all_runs.append([{"id": s["id"], "tags": sorted(d["tags"]), "review": d["needs_review"],
-                          "seconds": t, "drafted_by": d["drafted_by"],
-                          "error": d["drafted_by"] == "offline-fallback"}
-                         for s, d, t in zip(samples, drafts, seconds)])
+        results = [{"id": s["id"], "tags": sorted(d["tags"]), "review": d["needs_review"],
+                    "seconds": t, "drafted_by": d["drafted_by"],
+                    "error": d["drafted_by"] == "offline-fallback"}
+                   for s, d, t in zip(samples, drafts, seconds)]
+        all_runs.append(results)
+        if on_run_done:
+            on_run_done(number, results)
     return all_runs
+
+
+def load_finished_runs(raw_path, drafter, sample_count):
+    """Complete runs saved earlier for this drafter (used by --resume)."""
+    if not Path(raw_path).is_file():
+        return []
+    by_run = {}
+    with open(raw_path, encoding="utf-8") as f:
+        for line in f:
+            record = json.loads(line)
+            if record.get("drafter") == drafter:
+                by_run.setdefault(record["run"], []).append(record)
+    finished = []
+    for number in sorted(by_run):
+        if number != len(finished) + 1 or len(by_run[number]) != sample_count:
+            break  # only use runs 1, 2, 3... that are complete
+        finished.append([{k: r[k] for k in ("id", "tags", "review", "seconds", "drafted_by", "error")}
+                         for r in by_run[number]])
+    return finished
 
 
 # ---------- scoring ----------
@@ -233,32 +260,47 @@ def main(argv=None):
     parser.add_argument("--output", default="output/eval.md")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--offline", action="store_true", help="evaluate only the offline drafter (no network)")
+    parser.add_argument("--resume", action="store_true",
+                        help="reuse complete model runs already saved in eval_results.jsonl")
     args = parser.parse_args(argv)
     if args.runs < 1:
         parser.error("--runs must be at least 1")
 
     samples = load_sample(args.sample)
-    sections, raw = [], []
+    raw_path = Path(args.output).with_name("eval_results.jsonl")
+    raw_path.parent.mkdir(parents=True, exist_ok=True)
+    sections = []
     client = make_client(args.offline)
+    finished = load_finished_runs(raw_path, client.model, len(samples)) if (client and args.resume) else []
+    if finished:
+        print(f"resuming: {len(finished)} complete run(s) found for {client.model}", file=sys.stderr)
+
+    # Start the raw file again with only the reused runs, then append each new run as it finishes.
+    with open(raw_path, "w", encoding="utf-8") as f:
+        for number, run in enumerate(finished, start=1):
+            for r in run:
+                f.write(json.dumps(dict(r, drafter=client.model, run=number), ensure_ascii=False) + "\n")
+
+    def saver(drafter):
+        def save(number, results):
+            with open(raw_path, "a", encoding="utf-8") as f:
+                for r in results:
+                    f.write(json.dumps(dict(r, drafter=drafter, run=number), ensure_ascii=False) + "\n")
+        return save
+
     if client is not None:
         try:
-            model_runs = run_drafter(samples, client, args.runs)
+            model_runs = run_drafter(samples, client, args.runs, finished, saver(client.model))
         finally:
             client.close()
         sections.append((f"Language model: `{client.model}`", score(samples, model_runs)))
-        raw += [dict(r, drafter=client.model, run=i + 1) for i, run in enumerate(model_runs) for r in run]
         model_note = f"Model: `{client.model}` via `LLM_BASE_URL`"
     else:
         model_note = "Model: none (offline drafter only)"
-    offline_runs = run_drafter(samples, None, args.runs)
+    offline_runs = run_drafter(samples, None, args.runs, on_run_done=saver("offline"))
     sections.append(("Offline drafter (no model)", score(samples, offline_runs)))
-    raw += [dict(r, drafter="offline", run=i + 1) for i, run in enumerate(offline_runs) for r in run]
 
     write_report(args.output, args.sample, args.runs, sections, model_note)
-    raw_path = Path(args.output).with_name("eval_results.jsonl")
-    with open(raw_path, "w", encoding="utf-8") as f:
-        for r in raw:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
     for name, s in sections:
         print(f"{name}: tags exact {pct(s['tags_exact'])}, needs_review {pct(s['review_accuracy'])}, "
               f"stable {s['stable_count']}/{s['samples']}, mean {s['seconds_mean']:.2f}s")

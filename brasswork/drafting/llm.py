@@ -15,6 +15,7 @@ Robustness, because graders use their own endpoint:
 import json
 import os
 import re
+import sys
 import time
 
 import httpx
@@ -48,6 +49,15 @@ def load_config():
     return config, missing
 
 
+def server_message(response):
+    """The provider's short error message (redacted), e.g. 'Rate limit reached for tokens per day'."""
+    try:
+        message = response.json()["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        message = response.text
+    return redact(" ".join(str(message).split()))[:160]
+
+
 def parse_json_reply(text):
     """Turn the model's reply into a dict, tolerating ```json fences and extra words."""
     if not isinstance(text, str):
@@ -72,12 +82,14 @@ class LLMClient:
     """Small client for POST {base_url}/chat/completions."""
 
     def __init__(self, base_url, model, api_key="", timeout=60.0, max_attempts=4,
-                 max_rate_limit_waits=10, transport=None, sleep=time.sleep):
+                 max_rate_limit_waits=10, transport=None, sleep=time.sleep, log=None):
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
         self.max_attempts = max_attempts
         self.max_rate_limit_waits = max_rate_limit_waits
         self.sleep = sleep  # replaced in tests so they don't really wait
+        # Every retry is reported (to stderr by default) so slow runs can be explained.
+        self.log = log or (lambda text: print(f"    {text}", file=sys.stderr))
         self.use_json_mode = True
         headers = {"Content-Type": "application/json"}
         if api_key:
@@ -105,7 +117,7 @@ class LLMClient:
                 response = self.http.post(self.url, json=self._body(messages))
             except httpx.HTTPError as err:  # timeout, connection refused, DNS...
                 last_error = f"network error ({type(err).__name__})"
-                self._wait(attempt, None)
+                self._wait(attempt, None, last_error)
                 continue
 
             if response.status_code in (400, 422) and self.use_json_mode:
@@ -120,12 +132,14 @@ class LLMClient:
                 # again WITHOUT using up an attempt (free tiers allow few tokens per minute).
                 rate_limit_waits += 1
                 attempt -= 1
-                last_error = "HTTP 429 (rate limited)"
-                self.sleep(self._seconds(response.headers.get("retry-after"), default=10.0))
+                last_error = f"HTTP 429 (rate limited: {server_message(response)})"
+                seconds = self._seconds(response.headers.get("retry-after"), default=10.0)
+                self.log(f"retrying in {seconds:.0f}s: {last_error}")
+                self.sleep(seconds)
                 continue
             if response.status_code == 429 or response.status_code >= 500:
-                last_error = f"HTTP {response.status_code}"
-                self._wait(attempt, response.headers.get("retry-after"))
+                last_error = f"HTTP {response.status_code} ({server_message(response)})"
+                self._wait(attempt, response.headers.get("retry-after"), last_error)
                 continue
             if response.status_code != 200:
                 # 401 wrong key, 404 wrong URL/model...: retrying won't help.
@@ -135,11 +149,13 @@ class LLMClient:
                 content = response.json()["choices"][0]["message"]["content"]
             except (ValueError, KeyError, IndexError, TypeError):
                 last_error = "unexpected response shape"
+                self.log(f"retrying: {last_error}")
                 continue
             try:
                 return parse_json_reply(content)
             except LLMError as err:
                 last_error = str(err)  # a model sometimes gets it right on a second try
+                self.log(f"retrying: {last_error}")
                 continue
         raise LLMError(f"gave up after {self.max_attempts} attempts: {last_error}")
 
@@ -149,11 +165,13 @@ class LLMClient:
         except httpx.HTTPError:
             return None
 
-    def _wait(self, attempt, retry_after):
+    def _wait(self, attempt, retry_after, reason):
         """Wait before the next attempt: Retry-After if given (max 60 s), else 2, 4, 8 s..."""
         if attempt >= self.max_attempts:
             return
-        self.sleep(self._seconds(retry_after, default=2.0 ** attempt))
+        seconds = self._seconds(retry_after, default=2.0 ** attempt)
+        self.log(f"retrying in {seconds:.0f}s: {reason}")
+        self.sleep(seconds)
 
     @staticmethod
     def _seconds(retry_after, default):
