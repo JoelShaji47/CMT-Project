@@ -79,6 +79,40 @@ The report compares the drafts with the staff labels (tags and `needs_review`), 
 that go wrong, shows how much the output changes between runs, and the time per draft.
 It uses the main model only (never the backup), plus the offline drafter as a baseline.
 
+## Review app
+
+After running the pipeline, start the review app with one command:
+
+```bash
+python -m reviewapp --output output
+```
+
+It opens <http://127.0.0.1:8000> in your browser (only your own computer can reach it).
+Options: `--input <data folder>` (default: the folder recorded in `output/run_info.json`, else
+`./data`), `--port 8000`, `--db <file>` (default `output/decisions.db`), `--no-browser`.
+
+- **List:** every current application, filtered by text, area, rule result, whether the draft says a
+  person should read the original, decision and channel.
+- **Detail:** the original application, the rule results (from code), and the model's draft, shown
+  read-only in a dashed amber panel labelled as a suggestion only.
+- **Decision:** book an induction, ask for more information, or decline (a reason is required).
+  Decisions are stored separately from the drafts and never overwritten: a change adds a new entry,
+  so the full history is kept.
+- **Rejected & superseded:** the lines that are not in the list, and why.
+- **Export decisions.csv:** every decision recorded, oldest first, with columns
+  `decision_id, application_id, decision, reason, note, reviewer, decided_at, is_current`
+  (`is_current` is `yes` for the newest decision of each application).
+
+Node is **not** needed to run the app: the page is built into `web/dist`, which is committed.
+To change the page, install Node 18+ and:
+
+```bash
+cd web
+npm install
+npm run dev     # live-reloading page on http://localhost:5173 (start the Python app too)
+npm run build   # rebuild web/dist, then commit it
+```
+
 ## Tests
 
 ```bash
