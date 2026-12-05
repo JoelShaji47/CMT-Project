@@ -17,6 +17,20 @@ All notable changes to this project. Versions match git tags.
 - The prompt defines each tag, so the model follows staff conventions
   (gadget repair is `repair`, CAD is `3d_printing`, code is `software`).
 
+- `evaluate.py`: scores drafts against `data/labelled_sample.jsonl` (exact tags, per-tag
+  precision/recall/F1, `needs_review` confusion, failing cases, stability across runs, timing)
+  and writes `output/eval.md`; each run is saved as it finishes and `--resume` continues.
+- Retries are logged with their reason, so slow runs can be explained.
+- Optional backup provider (`LLM_FALLBACK_BASE_URL`, `LLM_FALLBACK_MODEL`, `LLM_FALLBACK_API_KEY`)
+  tried when the main model fails; one circuit breaker per model; `run_info.json` counts drafts
+  per model.
+- A daily limit (or a Retry-After over 2 minutes) switches that model off at once instead of
+  waiting; replies cut off by `max_tokens` are retried with a larger limit.
+
+### Changed
+- Prompt: radios and other electronic devices count as electronics; tags come from the
+  experience field first, the project idea only when the experience gives none.
+
 ### Fixed (found in the first full run with `qwen/qwen3.8-27b`)
 - Very long fields are shortened before sending (start and end kept); one huge field was
   rejected by the provider as too large.

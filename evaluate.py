@@ -21,7 +21,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from brasswork.cli import draft_all, make_client
+from brasswork.cli import draft_all, make_clients
 from brasswork.drafting.guard import ALLOWED_TAGS
 
 
@@ -60,7 +60,7 @@ def run_drafter(samples, client, runs, finished=None, on_run_done=None):
     for number in range(len(all_runs) + 1, runs + 1):
         if client is not None:
             print(f"run {number}/{runs} with {client.model}", file=sys.stderr)
-        drafts, seconds, _ = draft_all([{"app": s["app"]} for s in samples], {}, client)
+        drafts, seconds, _ = draft_all([{"app": s["app"]} for s in samples], {}, [client] if client else [])
         results = [{"id": s["id"], "tags": sorted(d["tags"]), "review": d["needs_review"],
                     "seconds": t, "drafted_by": d["drafted_by"],
                     "error": d["drafted_by"] == "offline-fallback"}
@@ -270,7 +270,9 @@ def main(argv=None):
     raw_path = Path(args.output).with_name("eval_results.jsonl")
     raw_path.parent.mkdir(parents=True, exist_ok=True)
     sections = []
-    client = make_client(args.offline)
+    # Main model only: a backup provider (LLM_FALLBACK_*) would mix two models in one score.
+    clients = make_clients(args.offline, with_fallback=False)
+    client = clients[0] if clients else None
     finished = load_finished_runs(raw_path, client.model, len(samples)) if (client and args.resume) else []
     if finished:
         print(f"resuming: {len(finished)} complete run(s) found for {client.model}", file=sys.stderr)

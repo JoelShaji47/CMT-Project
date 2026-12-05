@@ -55,10 +55,27 @@ python -m brasswork --input data --output output
 
 - Real environment variables take priority over `.env`.
 - If a setting is missing, the pipeline warns and drafts offline.
-- If the model fails for one application (rate limit, bad reply), that application gets an
-  offline draft marked `"drafted_by": "offline-fallback"`; after 3 failures in a row the rest
-  are drafted offline so a broken endpoint cannot stall the run.
-- `run_info.json` records the model, how many drafts each method wrote, timing and any errors.
+- Optional backup provider: set `LLM_FALLBACK_BASE_URL`, `LLM_FALLBACK_MODEL` and
+  `LLM_FALLBACK_API_KEY` (see `.env.example`). If the main model fails for an application,
+  the backup is tried; each draft's `model` field says which model wrote it.
+- Each model is switched off for the rest of the run after 3 failures in a row, or at once when
+  the provider reports a daily limit. When no model is left, applications get an offline draft
+  marked `"drafted_by": "offline-fallback"`, so a broken endpoint cannot stall the run.
+- Replies cut off by the `max_tokens` limit (common with "thinking" models) are retried with a
+  larger limit.
+- `run_info.json` records the models, how many drafts each method and model wrote, timing and any errors.
+
+## Evaluation
+
+```bash
+python evaluate.py              # data/labelled_sample.jsonl, 3 runs -> output/eval.md
+python evaluate.py --offline    # offline drafter only, no network
+python evaluate.py --resume     # continue an interrupted run (results saved per run)
+```
+
+The report compares the drafts with the staff labels (tags and `needs_review`), lists the cases
+that go wrong, shows how much the output changes between runs, and the time per draft.
+It uses the main model only (never the backup), plus the offline drafter as a baseline.
 
 ## Tests
 

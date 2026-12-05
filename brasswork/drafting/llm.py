@@ -11,6 +11,10 @@ Robustness, because graders use their own endpoint:
   - Replies wrapped in ```json ... ``` fences, or with text around the JSON, are still parsed.
   - 429 (rate limit), 5xx and network errors are retried with a growing wait,
     honouring the server's Retry-After header when it sends one.
+  - A daily limit (or a Retry-After over 2 minutes) raises LLMUnavailable at once, so the
+    pipeline can switch to the backup provider instead of waiting.
+  - A reply cut off by max_tokens (finish_reason "length", typical of "thinking" models that
+    reason before answering) is retried with a bigger limit, which that client then keeps.
 """
 import json
 import os
@@ -32,20 +36,31 @@ class LLMError(Exception):
         super().__init__(redact(message))
 
 
+class LLMUnavailable(LLMError):
+    """The provider says to stop for a long time (e.g. a daily token limit is used up).
+    Waiting is pointless: the caller should switch to a backup provider for the rest of the run."""
+
+    stop_using_provider = True  # read by cli.draft_all (which must not import this module offline)
+
+
 def redact(text):
     """'... organization `org_01kmwa...` ...' -> '... organization `org_[redacted]` ...'"""
     return re.sub(r"\b(org|user|proj|acct)[-_][A-Za-z0-9]{6,}", r"\1_[redacted]", str(text))
 
 
-def load_config():
-    """Read the three settings. Returns (config, missing_names)."""
+def load_config(prefix="LLM_"):
+    """Read {prefix}BASE_URL, {prefix}MODEL, {prefix}API_KEY. Returns (config, missing_names).
+
+    prefix "LLM_" is the main model (required by the task); "LLM_FALLBACK_" is an optional
+    backup provider used when the main one fails.
+    """
     config = {
-        "base_url": os.environ.get("LLM_BASE_URL", "").strip(),
-        "model": os.environ.get("LLM_MODEL", "").strip(),
-        "api_key": os.environ.get("LLM_API_KEY", "").strip(),
+        "base_url": os.environ.get(prefix + "BASE_URL", "").strip(),
+        "model": os.environ.get(prefix + "MODEL", "").strip(),
+        "api_key": os.environ.get(prefix + "API_KEY", "").strip(),
     }
     # A key is optional: local runtimes (Ollama, LM Studio) don't need one.
-    missing = [name for name, key in (("LLM_BASE_URL", "base_url"), ("LLM_MODEL", "model")) if not config[key]]
+    missing = [prefix + name for name, key in (("BASE_URL", "base_url"), ("MODEL", "model")) if not config[key]]
     return config, missing
 
 
@@ -78,6 +93,9 @@ def parse_json_reply(text):
     return value
 
 
+MAX_TOKENS_CAP = 4000
+
+
 class LLMClient:
     """Small client for POST {base_url}/chat/completions."""
 
@@ -91,6 +109,7 @@ class LLMClient:
         # Every retry is reported (to stderr by default) so slow runs can be explained.
         self.log = log or (lambda text: print(f"    {text}", file=sys.stderr))
         self.use_json_mode = True
+        self.max_tokens = 700  # raised automatically if a "thinking" model's reply gets cut off
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
@@ -101,7 +120,7 @@ class LLMClient:
         self.http.close()
 
     def _body(self, messages):
-        body = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": 700}
+        body = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": self.max_tokens}
         if self.use_json_mode:
             body["response_format"] = {"type": "json_object"}
         return body
@@ -127,6 +146,8 @@ class LLMClient:
                 if response is None:
                     last_error = "network error"
                     continue
+            if response.status_code == 429 and self._is_long_term_limit(response):
+                raise LLMUnavailable(f"HTTP 429, long-term limit: {server_message(response)}")
             if response.status_code == 429 and rate_limit_waits < self.max_rate_limit_waits:
                 # Rate limited: the model is fine, we're just too fast. Wait as told and try
                 # again WITHOUT using up an attempt (free tiers allow few tokens per minute).
@@ -146,10 +167,18 @@ class LLMClient:
                 raise LLMError(f"HTTP {response.status_code}: {response.text[:200]}")
 
             try:
-                content = response.json()["choices"][0]["message"]["content"]
+                choice = response.json()["choices"][0]
+                content = choice["message"]["content"]
             except (ValueError, KeyError, IndexError, TypeError):
                 last_error = "unexpected response shape"
                 self.log(f"retrying: {last_error}")
+                continue
+            if choice.get("finish_reason") == "length" and self.max_tokens < MAX_TOKENS_CAP:
+                # Cut off: "thinking" models spend part of max_tokens on hidden reasoning.
+                # Give this provider more room (and keep it for later calls), then retry.
+                self.max_tokens = min(self.max_tokens * 4, MAX_TOKENS_CAP)
+                last_error = "reply was cut off by the max_tokens limit"
+                self.log(f"retrying with max_tokens={self.max_tokens}: {last_error}")
                 continue
             try:
                 return parse_json_reply(content)
@@ -158,6 +187,21 @@ class LLMClient:
                 self.log(f"retrying: {last_error}")
                 continue
         raise LLMError(f"gave up after {self.max_attempts} attempts: {last_error}")
+
+    @staticmethod
+    def _is_long_term_limit(response):
+        """True for limits that won't clear in a minute or two: a daily quota, or a
+        Retry-After longer than 2 minutes."""
+        try:
+            message = str(response.json()["error"]["message"]).lower()
+        except (ValueError, KeyError, TypeError):
+            message = response.text.lower()
+        if "per day" in message or "daily" in message or "quota" in message:
+            return True
+        try:
+            return float(response.headers.get("retry-after", 0)) > 120
+        except ValueError:
+            return False
 
     def _retry_without_json_mode(self, messages):
         try:
