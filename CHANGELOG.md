@@ -5,6 +5,10 @@ All notable changes to this project. Versions match git tags.
 ## [Unreleased]
 
 ### Added
+- Review app backend (`python -m reviewapp --output output`): filtered list, detail with the
+  original application, rule results and draft, staff decisions (book an induction / ask for
+  more information / decline with a reason) stored append-only with history, a view of rejected
+  and superseded lines, and `decisions.csv` export. Finds the input folder from `run_info.json`.
 - Drafting with a language model through any OpenAI-compatible chat completions API,
   configured by `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` (or a local `.env`); `.env.example`.
 - The prompt sends only the applicant's free text and requested area names: no personal
