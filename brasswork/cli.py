@@ -68,11 +68,24 @@ def make_clients(offline, with_fallback=True):
     # key reaches its daily limit. Same model, so drafts and scores stay comparable.
     second_key = os.environ.get("LLM_API_KEY_2", "").strip()
     if second_key:
-        clients.append(LLMClient(config["base_url"], config["model"], second_key))
+        second = LLMClient(config["base_url"], config["model"], second_key)
+        second.label = f"{config['model']} (key 2)"  # so log messages say which key stopped
+        clients.append(second)
     backup, backup_missing = load_config("LLM_FALLBACK_")
     if with_fallback and not backup_missing:
         clients.append(LLMClient(backup["base_url"], backup["model"], backup["api_key"]))
     return clients
+
+
+def name_of(client):
+    """How a client is named in messages: its model, plus "(key 2)" for the second key."""
+    return getattr(client, "label", client.model)
+
+
+def backup_model(clients):
+    """The backup provider's model: the first client with a different model than the main one.
+    (Key 2 uses the same model, so it is not the backup.) "" when there is none."""
+    return next((c.model for c in clients[1:] if c.model != clients[0].model), "") if clients else ""
 
 
 MAX_FAILURES_IN_A_ROW = 3  # then stop calling that model: it is probably down or misconfigured
@@ -97,8 +110,8 @@ def draft_all(current, areas, clients):
             if getattr(err, "stop_using_provider", False):  # e.g. tokens-per-day limit reached
                 failures_in_a_row[id(client)] = MAX_FAILURES_IN_A_ROW
             if failures_in_a_row[id(client)] == MAX_FAILURES_IN_A_ROW:
-                print(f"warning: stopped using {client.model} for this run after: {err}", file=sys.stderr)
-            errors.append(f"{draft['application_id']}: {client.model}: {str(err) or type(err).__name__}")
+                print(f"warning: stopped using {name_of(client)} for this run after: {err}", file=sys.stderr)
+            errors.append(f"{draft['application_id']}: {name_of(client)}: {str(err) or type(err).__name__}")
         if len(failures) < len(usable):  # a model wrote the draft: its count starts again
             failures_in_a_row[id(usable[len(failures)])] = 0
         if clients and not usable:  # models exist but all were switched off: still a fallback
@@ -159,7 +172,7 @@ def main(argv=None):
         "as_of": as_of.isoformat(),
         "offline": not clients,
         "model": clients[0].model if clients else "",
-        "fallback_model": clients[1].model if len(clients) > 1 else "",
+        "fallback_model": backup_model(clients),
         "seconds_per_draft_mean": round(sum(seconds) / len(seconds), 3) if seconds else 0,
         "llm_errors": errors,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

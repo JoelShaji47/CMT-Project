@@ -292,9 +292,21 @@ def test_second_key_for_the_same_model_takes_over(monkeypatch):
 
     first = LLMClient("https://main.test/v1", "main-model", "KEY-1", transport=httpx.MockTransport(handler))
     second = LLMClient("https://main.test/v1", "main-model", "KEY-2", transport=httpx.MockTransport(handler))
+    second.label = "main-model (key 2)"
     current = [{"line": i, "app": dict(APP, application_id=f"APP-{i}")} for i in range(4)]
     drafts, _, errors = draft_all(current, AREAS, [first, second])
     assert keys_used.count("Bearer KEY-1") == 1  # switched off after its first daily-limit reply
     assert keys_used.count("Bearer KEY-2") == 4
     assert all(d["drafted_by"] == "llm" and d["model"] == "main-model" for d in drafts)
     assert len(errors) == 1
+    assert "main-model:" in errors[0] and "key 2" not in errors[0]  # names the key that failed
+
+
+def test_run_info_names_the_real_backup_not_key_2():
+    from brasswork.cli import backup_model
+    main, _ = make_client(lambda r: reply("{}"), model="main-model")
+    key2, _ = make_client(lambda r: reply("{}"), model="main-model")
+    backup, _ = make_client(lambda r: reply("{}"), model="backup-model")
+    assert backup_model([main, key2, backup]) == "backup-model"
+    assert backup_model([main, key2]) == ""
+    assert backup_model([]) == ""
