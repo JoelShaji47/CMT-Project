@@ -1,6 +1,13 @@
 // Small coloured labels and the initials avatar, used on several screens.
 import Icon from "./icons.jsx";
 
+// Raw words from the data as readable text: "3d_printing" -> "3D printing",
+// "project_idea" -> "Project idea", "web" -> "Web".
+export function nice(word) {
+  const text = String(word ?? "").replace(/_/g, " ").replace(/^3d(?= |$)/i, "3D").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 // The application's overall status (worked out by the server from the rule checks).
 const STATUS_ICON = { blocked: "ban", unclear: "help", needs_induction: "calendar", ready: "check", none: "minus" };
 
@@ -20,7 +27,7 @@ export function ResultBadge({ result }) {
   return (
     <span className={`result result-${result}`}>
       <Icon name={RESULT_ICON[result] ?? "minus"} size={12} />
-      {result}
+      {nice(result)}
     </span>
   );
 }

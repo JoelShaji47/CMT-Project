@@ -6,7 +6,7 @@
 // This file never uses dangerouslySetInnerHTML.
 import { useEffect, useState } from "react";
 import { getJSON, postJSON } from "./api.js";
-import { Avatar, Chips, DecisionBadge, ResultBadge, ReviewFlag, StatusBadge } from "./badges.jsx";
+import { Avatar, Chips, DecisionBadge, ResultBadge, ReviewFlag, StatusBadge, nice } from "./badges.jsx";
 import Icon from "./icons.jsx";
 
 // Any value as display text. The data can have odd shapes (a number where text is expected,
@@ -65,7 +65,7 @@ export default function ApplicationDetail({ id, summary, listIds }) {
           <h1 className="hero-name">{name}</h1>
           <div className="hero-meta">
             <span className="chip chip-mono">{detail.application_id}</span>
-            {application && <span>{show(application.channel)}</span>}
+            {application && <span>{nice(show(application.channel))}</span>}
             {application && <span>Submitted {when(application.submitted_at)}</span>}
             {detail.replaced.length > 0 && <span>Replaces {detail.replaced.join(", ")}</span>}
           </div>
@@ -195,7 +195,6 @@ function RulesCard({ checks, areas, areaStatus, labels }) {
     <div className="card">
       <div className="card-head">
         <h2><Icon name="shield" /> Rule checks</h2>
-        <span className="card-hint">Checked by code, not by the model · results as in rule_checks.csv</span>
       </div>
       {checks.length === 0 && <p className="muted">No rule checks.</p>}
       {Object.entries(byArea).map(([areaId, rows]) => (
@@ -208,7 +207,7 @@ function RulesCard({ checks, areas, areaStatus, labels }) {
           {rows.map((row) => (
             <div key={row.check} className={`check-row check-${row.result}`}>
               <ResultBadge result={row.result} />
-              <span className="check-name">{row.check.replace("_", " ")}</span>
+              <span className="check-name">{nice(row.check)}</span>
               <span className="check-detail">
                 {row.detail}
                 {row.check === "induction" && row.result === "fail" && <span className="hint">needs booking</span>}
@@ -222,16 +221,16 @@ function RulesCard({ checks, areas, areaStatus, labels }) {
 }
 
 function DraftCard({ draft }) {
-  const writer = draft.drafted_by === "llm" ? draft.model
-    : draft.drafted_by === "offline-fallback" ? "offline drafter (the model failed for this one)"
-    : "offline drafter (no model)";
+  // Only worth saying when the language model did NOT write this draft.
+  const offlineNote = draft.drafted_by === "offline-fallback" ? "Written by the offline drafter: the model failed for this one."
+    : draft.drafted_by === "offline" ? "Written by the offline drafter (no model)." : "";
   return (
     <div className="card draft">
       <div className="draft-top">
         <span className="draft-label"><Icon name="sparkles" size={14} /> AI draft</span>
         <span className="draft-note">A suggestion only, not a decision</span>
       </div>
-      <p className="muted small">Written by {writer}. Check it against the application.</p>
+      {offlineNote && <p className="muted small">{offlineNote}</p>}
 
       {draft.needs_review && (
         <div className="callout">
@@ -247,7 +246,7 @@ function DraftCard({ draft }) {
 
       <div className="draft-section">
         <div className="text-label">Tags</div>
-        <Chips items={asList(draft.tags)} kind="chip-tag" />
+        <Chips items={asList(draft.tags).map(nice)} kind="chip-tag" />
       </div>
       {asList(draft.suggested_areas).length > 0 && (
         <div className="draft-section">
@@ -264,7 +263,7 @@ function DraftCard({ draft }) {
             <blockquote key={i}>
               <Icon name="quote" size={12} className="quote-icon" />
               {show(e.quote)}
-              <span className="quote-field">{show(e.field)}</span>
+              <span className="quote-field">{nice(show(e.field))}</span>
             </blockquote>
           ))}
         </div>

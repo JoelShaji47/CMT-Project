@@ -3,7 +3,7 @@
 // backend tests check.
 import { useEffect, useState } from "react";
 import { getJSON } from "./api.js";
-import { Avatar, Chips, DecisionBadge, ReviewFlag, StatusBadge } from "./badges.jsx";
+import { Avatar, Chips, DecisionBadge, ReviewFlag, StatusBadge, nice } from "./badges.jsx";
 import Icon from "./icons.jsx";
 
 export const EMPTY_FILTERS = { q: "", area: "", status: "", review: "", decision: "", channel: "" };
@@ -65,17 +65,17 @@ export default function ApplicationList({ summary, filters, setFilters, onRows }
           {Object.entries(summary.areas).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
         <select value={filters.review} onChange={set("review")} aria-label="Read the original">
-          <option value="">Read original: any</option>
-          <option value="yes">Draft says: read the original</option>
-          <option value="no">Draft says: no need</option>
+          <option value="">All drafts</option>
+          <option value="yes">Flagged: read the original</option>
+          <option value="no">Not flagged</option>
         </select>
         <select value={filters.decision} onChange={set("decision")} aria-label="Decision">
-          <option value="">Any decision</option>
+          <option value="">All decisions</option>
           <option value="none">Not decided yet</option>
           {Object.entries(summary.decisions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
         <select value={filters.channel} onChange={set("channel")} aria-label="Channel">
-          <option value="">Web and paper</option>
+          <option value="">All channels</option>
           <option value="web">Web</option>
           <option value="paper">Paper</option>
         </select>
@@ -131,7 +131,6 @@ function Row({ row, summary }) {
             <a href={href} className="person-name" onClick={(e) => e.stopPropagation()}>
               {row.name || "Unknown applicant"}
             </a>
-            <div className="person-sub">{row.application_id} · {row.channel || "—"}</div>
           </div>
         </div>
       </td>
@@ -156,7 +155,7 @@ function Row({ row, summary }) {
       </td>
       <td>
         <div className="draft-cell">
-          <Chips items={row.tags} kind="chip-tag" max={2} />
+          <Chips items={row.tags.map(nice)} kind="chip-tag" max={2} />
           {row.needs_review && <ReviewFlag />}
         </div>
       </td>

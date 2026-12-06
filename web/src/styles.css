@@ -92,8 +92,6 @@ code { background: rgba(0, 0, 0, 0.06); padding: 1px 5px; border-radius: 5px; fo
 .side-flag:hover { background: rgba(253, 176, 34, 0.2); }
 
 .side-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 14px; }
-.side-meta { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #a8a29e; }
-.side-meta div { display: flex; align-items: center; gap: 7px; word-break: break-word; }
 
 .footer { margin-top: 40px; text-align: center; font-size: 12.5px; color: var(--muted); }
 
@@ -154,7 +152,7 @@ form .banner { margin: 12px 0 0; }
 
 .result {
   display: inline-flex; align-items: center; gap: 4px; min-width: 74px;
-  font-size: 12px; font-weight: 650; text-transform: lowercase;
+  font-size: 12px; font-weight: 650;
 }
 .result-pass { color: var(--green); }
 .result-fail { color: var(--red); }
@@ -218,7 +216,6 @@ table.list:not(.static) tbody tr:hover .chev { color: var(--text); transform: tr
 .person { display: flex; align-items: center; gap: 12px; }
 .person-name { font-weight: 600; text-decoration: none; }
 .person-name:hover { text-decoration: underline; }
-.person-sub { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .cell-note { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
 .draft-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .chev { width: 32px; color: var(--border-strong); transition: transform 0.15s, color 0.15s; }
@@ -266,7 +263,7 @@ table.list:not(.static) tbody tr:hover .chev { color: var(--text); transform: tr
 .area-status { margin-left: auto; }
 .check-row { display: grid; grid-template-columns: 84px 110px 1fr; gap: 10px; align-items: baseline; padding: 9px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .check-row:last-child { border-bottom: 0; }
-.check-name { font-weight: 600; text-transform: capitalize; }
+.check-name { font-weight: 600; }
 .check-detail { color: var(--text-2); overflow-wrap: anywhere; }
 .hint { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 99px; font-size: 11.5px; font-weight: 600; background: var(--blue-soft); color: var(--blue); border: 1px solid var(--blue-line); }
 

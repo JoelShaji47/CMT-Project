@@ -69,7 +69,6 @@ export default function App() {
 
 function Sidebar({ view, summary, onFlagged }) {
   const counts = summary?.counts;
-  const info = summary?.run_info ?? {};
   const decided = counts?.decided ?? 0;
   const total = counts?.applications ?? 0;
   const percent = total ? Math.round((decided / total) * 100) : 0;
@@ -103,16 +102,12 @@ function Sidebar({ view, summary, onFlagged }) {
             <span style={{ width: `${decided ? Math.max(percent, 2) : 0}%` }} />
           </div>
           <button type="button" className="side-flag" onClick={onFlagged}>
-            <Icon name="eye" size={14} /> {counts.needs_review} drafts say "read the original"
+            <Icon name="eye" size={14} /> {counts.needs_review} drafts flagged: read the original
           </button>
         </div>
       )}
 
       <div className="side-bottom">
-        <div className="side-meta">
-          <div><Icon name="sparkles" size={13} /> Drafts by {info.model || "the offline drafter"}</div>
-          {info.as_of && <div><Icon name="calendar" size={13} /> Rules judged as of {info.as_of}</div>}
-        </div>
         <a className="btn btn-brass btn-block" href="/api/decisions.csv" download>
           <Icon name="download" /> Export decisions.csv
         </a>
