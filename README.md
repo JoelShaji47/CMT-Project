@@ -91,10 +91,15 @@ It opens <http://127.0.0.1:8000> in your browser (only your own computer can rea
 Options: `--input <data folder>` (default: the folder recorded in `output/run_info.json`, else
 `./data`), `--port 8000`, `--db <file>` (default `output/decisions.db`), `--no-browser`.
 
-- **List:** every current application, filtered by text, area, rule result, whether the draft says a
-  person should read the original, decision and channel.
-- **Detail:** the original application, the rule results (from code), and the model's draft, shown
-  read-only in a dashed amber panel labelled as a suggestion only.
+- **List:** every current application, with a status worked out from its rule checks, filtered by
+  text, status, area, whether the draft says a person should read the original, decision and channel.
+  Statuses: **Blocked** (a real fail in every requested area: closed or unknown area, too young,
+  no time overlap), **Unclear** (something needs checking), **Needs induction** (everything else
+  passes; an induction must be booked) and **Ready**. An area that is blocked does not block the
+  others. `rule_checks.csv` keeps the spec's `pass` / `fail` / `unclear`; the detail page shows those.
+- **Detail:** the original application, the rule results (from code) per area, and the model's
+  draft, shown read-only in a dashed violet panel labelled as a suggestion only. The decision panel
+  stays in view while scrolling.
 - **Decision:** book an induction, ask for more information, or decline (a reason is required).
   Decisions are stored separately from the drafts and never overwritten: a change adds a new entry,
   so the full history is kept.

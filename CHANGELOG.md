@@ -12,6 +12,13 @@ All notable changes to this project. Versions match git tags.
 - Review app page (React, built into `web/dist` and committed so no Node is needed to run it):
   filters, three-panel detail view with the draft clearly marked as a suggestion, decision form
   and history. Applicant text is always shown as plain text.
+
+### Changed
+- Review app: the list shows a status per application (Blocked / Unclear / Needs induction /
+  Ready) instead of one red "fail", because a missing induction is the normal case before staff
+  book one. One blocked area no longer marks the whole application. `rule_checks.csv` is unchanged.
+- Review app redesign: sidebar with progress and export, status tabs, per-area status dots,
+  application and draft side by side, decision panel that stays in view, loading placeholders.
 - Drafting with a language model through any OpenAI-compatible chat completions API,
   configured by `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` (or a local `.env`); `.env.example`.
 - The prompt sends only the applicant's free text and requested area names: no personal

@@ -6,7 +6,7 @@
 // This file never uses dangerouslySetInnerHTML.
 import { useEffect, useState } from "react";
 import { getJSON, postJSON } from "./api.js";
-import { Avatar, Chips, DecisionBadge, ResultBadge } from "./badges.jsx";
+import { Avatar, Chips, DecisionBadge, ResultBadge, ReviewFlag, StatusBadge } from "./badges.jsx";
 import Icon from "./icons.jsx";
 
 // Any value as display text. The data can have odd shapes (a number where text is expected,
@@ -71,21 +71,39 @@ export default function ApplicationDetail({ id, summary, listIds }) {
           </div>
         </div>
         <div className="hero-side">
-          <span className="hero-side-label">Decision</span>
-          <DecisionBadge decision={detail.current_decision?.decision} labels={summary.decisions} />
+          <div>
+            <span className="hero-side-label">Rule status</span>
+            <StatusBadge status={detail.status} labels={summary.statuses} />
+          </div>
+          <div>
+            <span className="hero-side-label">Decision</span>
+            <DecisionBadge decision={detail.current_decision?.decision} labels={summary.decisions} />
+          </div>
+        </div>
+        <div className="hero-areas">
+          {Object.entries(detail.area_status).map(([areaId, status]) => (
+            <span key={areaId} className={`area-pill area-${status}`}>
+              <span className={`dot dot-${status}`} />
+              <b>{detail.areas[areaId] ?? areaId}</b> {summary.statuses[status] ?? status}
+            </span>
+          ))}
+          {detail.draft.needs_review && <ReviewFlag />}
         </div>
       </div>
 
-      <div className="detail-grid">
-        <div className="stack">
-          <ApplicationCard application={application} />
-          <RulesCard checks={detail.rule_checks} areas={detail.areas} />
+      <div className="detail-layout">
+        <div className="detail-main">
+          <div className="pair">
+            <ApplicationCard application={application} />
+            <DraftCard draft={detail.draft} />
+          </div>
+          <RulesCard checks={detail.rule_checks} areas={detail.areas} areaStatus={detail.area_status}
+                     labels={summary.statuses} />
         </div>
-        <div className="stack">
-          <DraftCard draft={detail.draft} />
+        <aside className="detail-aside">
           <DecisionCard detail={detail} labels={summary.decisions}
                         onSaved={(history) => setDetail({ ...detail, decisions: history, current_decision: history.at(-1) })} />
-        </div>
+        </aside>
       </div>
     </section>
   );
@@ -104,7 +122,7 @@ function ApplicationCard({ application }) {
   if (!application) {
     return (
       <div className="card">
-        <div className="card-head"><h2>Application</h2></div>
+        <div className="card-head"><h2><Icon name="file" /> Application</h2></div>
         <p className="muted">The original application was not found (input folder missing).</p>
       </div>
     );
@@ -116,7 +134,7 @@ function ApplicationCard({ application }) {
   return (
     <div className="card">
       <div className="card-head">
-        <h2>Application</h2>
+        <h2><Icon name="file" /> Application</h2>
         <span className="card-hint">What the applicant wrote</span>
       </div>
 
@@ -169,7 +187,7 @@ function ApplicationCard({ application }) {
   );
 }
 
-function RulesCard({ checks, areas }) {
+function RulesCard({ checks, areas, areaStatus, labels }) {
   // Group the rows by area, keeping the pipeline's order.
   const byArea = {};
   for (const check of checks) (byArea[check.area_id] ??= []).push(check);
@@ -177,7 +195,7 @@ function RulesCard({ checks, areas }) {
     <div className="card">
       <div className="card-head">
         <h2><Icon name="shield" /> Rule checks</h2>
-        <span className="card-hint">Checked by code, not by the model</span>
+        <span className="card-hint">Checked by code, not by the model · results as in rule_checks.csv</span>
       </div>
       {checks.length === 0 && <p className="muted">No rule checks.</p>}
       {Object.entries(byArea).map(([areaId, rows]) => (
@@ -185,12 +203,16 @@ function RulesCard({ checks, areas }) {
           <div className="area-head">
             <span className="area-name">{areas[areaId] ?? areaId}</span>
             <span className="chip chip-mono">{areaId}</span>
+            <span className="area-status"><StatusBadge status={areaStatus[areaId] ?? "none"} labels={labels} /></span>
           </div>
           {rows.map((row) => (
             <div key={row.check} className={`check-row check-${row.result}`}>
               <ResultBadge result={row.result} />
               <span className="check-name">{row.check.replace("_", " ")}</span>
-              <span className="check-detail">{row.detail}</span>
+              <span className="check-detail">
+                {row.detail}
+                {row.check === "induction" && row.result === "fail" && <span className="hint">needs booking</span>}
+              </span>
             </div>
           ))}
         </div>
@@ -297,7 +319,7 @@ function DecisionCard({ detail, labels, onSaved }) {
   return (
     <div className="card decision-card">
       <div className="card-head">
-        <h2>Your decision</h2>
+        <h2><Icon name="user" /> Your decision</h2>
         {current && <span className="card-hint">Changing it keeps the history</span>}
       </div>
 
