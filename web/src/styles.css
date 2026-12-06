@@ -319,6 +319,7 @@ blockquote { position: relative; margin: 0 0 8px; padding: 9px 12px 9px 30px; bo
 .timeline li::before { content: ""; position: absolute; left: -18px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--border-strong); border: 2px solid var(--surface); }
 .timeline li.latest::before { background: var(--ink); }
 .timeline-top { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+.hist-label { font-weight: 600; color: var(--text-2); margin-right: 4px; }
 .current-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); }
 
 /* Rejected & superseded page */

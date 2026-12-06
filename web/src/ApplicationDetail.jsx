@@ -6,7 +6,7 @@
 // This file never uses dangerouslySetInnerHTML.
 import { useEffect, useState } from "react";
 import { getJSON, postJSON } from "./api.js";
-import { Avatar, Chips, DecisionBadge, ResultBadge, ReviewFlag, StatusBadge, nice } from "./badges.jsx";
+import { Avatar, Chips, DecisionBadge, ResultBadge, ReviewFlag, StatusBadge, cap, nice } from "./badges.jsx";
 import Icon from "./icons.jsx";
 
 // Any value as display text. The data can have odd shapes (a number where text is expected,
@@ -77,7 +77,7 @@ export default function ApplicationDetail({ id, summary, listIds }) {
           </div>
           <div>
             <span className="hero-side-label">Decision</span>
-            <DecisionBadge decision={detail.current_decision?.decision} labels={summary.decisions} />
+            <DecisionBadge decision={detail.current_decision?.decision} />
           </div>
         </div>
         <div className="hero-areas">
@@ -135,7 +135,6 @@ function ApplicationCard({ application }) {
     <div className="card">
       <div className="card-head">
         <h2><Icon name="file" /> Application</h2>
-        <span className="card-hint">What the applicant wrote</span>
       </div>
 
       <div className="text-block">
@@ -153,7 +152,7 @@ function ApplicationCard({ application }) {
         <Row label="Phone">{show(applicant.phone)}</Row>
         <Row label="Date of birth">
           {show(applicant.date_of_birth)}
-          {applicant.stated_age !== undefined && <span className="muted"> · says {show(applicant.stated_age)}</span>}
+          {applicant.stated_age !== undefined && <span className="muted"> (stated age {show(applicant.stated_age)})</span>}
         </Row>
         <Row label="Guardian">
           {guardian && typeof guardian === "object" && !Array.isArray(guardian)
@@ -173,7 +172,7 @@ function ApplicationCard({ application }) {
           )}
         </Row>
         <Row label="Availability">
-          <div className="muted small">Time zone: {show(availability.timezone)}</div>
+          <div className="muted small">{show(availability.timezone)}</div>
           <span className="chips">
             {asList(availability.windows).map((w, i) => {
               const win = asObject(w);
@@ -209,7 +208,7 @@ function RulesCard({ checks, areas, areaStatus, labels }) {
               <ResultBadge result={row.result} />
               <span className="check-name">{nice(row.check)}</span>
               <span className="check-detail">
-                {row.detail}
+                {cap(row.detail)}
                 {row.check === "induction" && row.result === "fail" && <span className="hint">needs booking</span>}
               </span>
             </div>
@@ -222,8 +221,8 @@ function RulesCard({ checks, areas, areaStatus, labels }) {
 
 function DraftCard({ draft }) {
   // Only worth saying when the language model did NOT write this draft.
-  const offlineNote = draft.drafted_by === "offline-fallback" ? "Written by the offline drafter: the model failed for this one."
-    : draft.drafted_by === "offline" ? "Written by the offline drafter (no model)." : "";
+  const offlineNote = draft.drafted_by === "offline-fallback" ? "Written by the offline drafter because the model failed"
+    : draft.drafted_by === "offline" ? "Written by the offline drafter" : "";
   return (
     <div className="card draft">
       <div className="draft-top">
@@ -237,7 +236,7 @@ function DraftCard({ draft }) {
           <Icon name="eye" size={18} />
           <div>
             <strong>Read the original text yourself</strong>
-            <ul>{asList(draft.review_reasons).map((r, i) => <li key={i}>{show(r)}</li>)}</ul>
+            <ul>{asList(draft.review_reasons).map((r, i) => <li key={i}>{cap(show(r))}</li>)}</ul>
           </div>
         </div>
       )}
@@ -258,7 +257,7 @@ function DraftCard({ draft }) {
       )}
       {asList(draft.evidence).length > 0 && (
         <div className="draft-section">
-          <div className="text-label">Evidence · exact quotes</div>
+          <div className="text-label">Evidence</div>
           {asList(draft.evidence).map((e, i) => (
             <blockquote key={i}>
               <Icon name="quote" size={12} className="quote-icon" />
@@ -319,7 +318,6 @@ function DecisionCard({ detail, labels, onSaved }) {
     <div className="card decision-card">
       <div className="card-head">
         <h2><Icon name="user" /> Your decision</h2>
-        {current && <span className="card-hint">Changing it keeps the history</span>}
       </div>
 
       <form onSubmit={submit}>
@@ -340,13 +338,13 @@ function DecisionCard({ detail, labels, onSaved }) {
                     placeholder={decision === "decline" ? "Why is this application declined?" : ""} />
         </label>
         <label className="field">
-          <span>Note <span className="muted">optional · e.g. what to ask, which areas</span></span>
+          <span>Note <span className="muted">optional</span></span>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={2000} />
         </label>
         <div className="submit-row">
           <label className="field field-inline">
             <span>Your name</span>
-            <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} maxLength={100} placeholder="e.g. Asha" />
+            <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} maxLength={100} placeholder="Name" />
           </label>
           <button type="submit" className="btn btn-primary btn-lg" disabled={saving}>
             {saving ? "Saving…" : current ? "Change decision" : "Record decision"}
@@ -363,12 +361,12 @@ function DecisionCard({ detail, labels, onSaved }) {
             {[...detail.decisions].reverse().map((row, i) => (
               <li key={row.id} className={i === 0 ? "latest" : ""}>
                 <div className="timeline-top">
-                  <DecisionBadge decision={row.decision} labels={labels} />
+                  <DecisionBadge decision={row.decision} />
                   {i === 0 && <span className="current-tag">current</span>}
                 </div>
                 <div className="muted small">{row.reviewer} · {when(row.decided_at)}</div>
-                {row.reason && <div className="small">Reason: {row.reason}</div>}
-                {row.note && <div className="small">Note: {row.note}</div>}
+                {row.reason && <div className="small"><span className="hist-label">Reason</span> {row.reason}</div>}
+                {row.note && <div className="small"><span className="hist-label">Note</span> {row.note}</div>}
               </li>
             ))}
           </ol>

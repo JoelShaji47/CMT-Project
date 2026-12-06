@@ -3,7 +3,7 @@
 // backend tests check.
 import { useEffect, useState } from "react";
 import { getJSON } from "./api.js";
-import { Avatar, Chips, DecisionBadge, ReviewFlag, StatusBadge, nice } from "./badges.jsx";
+import { Avatar, Chips, DECIDED, DecisionBadge, ReviewFlag, StatusBadge, nice } from "./badges.jsx";
 import Icon from "./icons.jsx";
 
 export const EMPTY_FILTERS = { q: "", area: "", status: "", review: "", decision: "", channel: "" };
@@ -66,13 +66,13 @@ export default function ApplicationList({ summary, filters, setFilters, onRows }
         </select>
         <select value={filters.review} onChange={set("review")} aria-label="Read the original">
           <option value="">All drafts</option>
-          <option value="yes">Flagged: read the original</option>
-          <option value="no">Not flagged</option>
+          <option value="yes">Flagged</option>
+          <option value="no">Unflagged</option>
         </select>
         <select value={filters.decision} onChange={set("decision")} aria-label="Decision">
           <option value="">All decisions</option>
           <option value="none">Not decided yet</option>
-          {Object.entries(summary.decisions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          {Object.entries(DECIDED).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
         <select value={filters.channel} onChange={set("channel")} aria-label="Channel">
           <option value="">All channels</option>
@@ -159,7 +159,7 @@ function Row({ row, summary }) {
           {row.needs_review && <ReviewFlag />}
         </div>
       </td>
-      <td><DecisionBadge decision={row.decision} labels={summary.decisions} /></td>
+      <td><DecisionBadge decision={row.decision} /></td>
       <td className="chev"><Icon name="right" /></td>
     </tr>
   );

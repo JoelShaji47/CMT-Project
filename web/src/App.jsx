@@ -44,7 +44,7 @@ export default function App() {
       <Sidebar view={view} summary={summary} onFlagged={showFlagged} />
 
       <main className="main">
-        {error && <div className="banner banner-error"><Icon name="alert" /> Could not reach the server: {error}</div>}
+        {error && <div className="banner banner-error"><Icon name="alert" /> Could not reach the server ({error})</div>}
         {summary && !summary.originals_found && (
           <div className="banner banner-warn">
             <Icon name="alert" /> The original applications were not found, so names and the applicants' own
@@ -61,7 +61,6 @@ export default function App() {
         )}
         {view.name === "excluded" && <Excluded />}
 
-        <footer className="footer">The model drafts. A person decides.</footer>
       </main>
     </div>
   );
@@ -102,7 +101,7 @@ function Sidebar({ view, summary, onFlagged }) {
             <span style={{ width: `${decided ? Math.max(percent, 2) : 0}%` }} />
           </div>
           <button type="button" className="side-flag" onClick={onFlagged}>
-            <Icon name="eye" size={14} /> {counts.needs_review} drafts flagged: read the original
+            <Icon name="eye" size={14} /> {counts.needs_review} flagged drafts
           </button>
         </div>
       )}

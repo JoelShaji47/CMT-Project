@@ -8,6 +8,12 @@ export function nice(word) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+// Text from the output files with a capital first letter: "age 20 (minimum 12)" -> "Age 20 (minimum 12)".
+export function cap(text) {
+  const value = String(text ?? "");
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 // The application's overall status (worked out by the server from the rule checks).
 const STATUS_ICON = { blocked: "ban", unclear: "help", needs_induction: "calendar", ready: "check", none: "minus" };
 
@@ -34,12 +40,16 @@ export function ResultBadge({ result }) {
 
 const DECISION_ICON = { book_induction: "check", ask_for_info: "help", decline: "x" };
 
-export function DecisionBadge({ decision, labels }) {
+// A decision once it is made, in the past tense. The buttons in the decision form keep
+// the spec's own wording ("Book an induction", "Ask for more information", "Decline").
+export const DECIDED = { book_induction: "Booked", ask_for_info: "Info requested", decline: "Declined" };
+
+export function DecisionBadge({ decision }) {
   if (!decision) return <span className="pill pill-muted">Not decided</span>;
   return (
     <span className={`pill decision-${decision}`}>
       <Icon name={DECISION_ICON[decision] ?? "check"} size={12} />
-      {labels[decision] ?? decision}
+      {DECIDED[decision] ?? decision}
     </span>
   );
 }
