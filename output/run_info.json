@@ -1,0 +1,30 @@
+{
+  "input_dir": "../data",
+  "as_of": "2026-12-01",
+  "offline": false,
+  "model": "qwen/qwen3.8-27b",
+  "fallback_model": "gemini-3.8-flash",
+  "seconds_per_draft_mean": 11.889,
+  "llm_errors": [
+    "APP-84327: qwen/qwen3.8-27b: HTTP 429, long-term limit: Rate limit reached for model `qwen/qwen3.8-27b` in organization `org_[redacted]` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199666, Re"
+  ],
+  "generated_at": "2026-12-06T10:11:09+00:00",
+  "counts": {
+    "lines_usable": 206,
+    "rejected": 4,
+    "superseded": 1,
+    "current": 205,
+    "rule_checks": 962,
+    "drafts": 205,
+    "drafts_needing_review": 16,
+    "drafted_by": {
+      "llm": 205,
+      "offline": 0,
+      "offline-fallback": 0
+    },
+    "drafted_by_model": {
+      "qwen/qwen3.8-27b": 205,
+      "gemini-3.8-flash": 0
+    }
+  }
+}
