@@ -48,7 +48,8 @@ code { background: rgba(0, 0, 0, 0.06); padding: 1px 5px; border-radius: 5px; fo
 
 /* ---------- Layout: sidebar + main ---------- */
 .layout { display: flex; min-height: 100vh; }
-.main { flex: 1; padding: 32px 40px 40px; min-width: 0; max-width: 1480px; }
+/* margin: 0 auto centres the content in the free space, whether the side panel is open or not. */
+.main { flex: 1; padding: 32px 40px 40px; min-width: 0; max-width: 1480px; margin: 0 auto; }
 
 /* The left panel. Only its width is animated; the labels fade, and anything still too wide
    is clipped by .side-inner (overflow: hidden), so the content never wraps or jumps. */
@@ -218,7 +219,7 @@ form .banner { margin: 12px 0 0; }
 }
 .search input:focus { outline: none; border-color: var(--brass); box-shadow: 0 0 0 4px var(--brass-soft); }
 
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 14px; overflow-x: auto; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 14px; overflow-x: auto; overflow-y: hidden; }
 .tab {
   display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; margin-bottom: -1px;
   background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer;
