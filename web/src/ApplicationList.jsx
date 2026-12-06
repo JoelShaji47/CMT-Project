@@ -71,7 +71,6 @@ export default function ApplicationList({ summary, filters, setFilters, onRows }
         </select>
         <select value={filters.decision} onChange={set("decision")} aria-label="Decision">
           <option value="">All decisions</option>
-          <option value="none">Not decided yet</option>
           {Object.entries(DECIDED).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
         <select value={filters.channel} onChange={set("channel")} aria-label="Channel">

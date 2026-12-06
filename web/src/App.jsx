@@ -66,50 +66,66 @@ export default function App() {
   );
 }
 
+// The left panel. It can be collapsed to a slim strip of icons; the choice is remembered
+// in the browser (localStorage). The width change is animated in styles.css, and the text
+// labels fade out while the panel narrows, so nothing jumps.
 function Sidebar({ view, summary, onFlagged }) {
+  const [collapsed, setCollapsed] = useState(localStorage.getItem("sidebar") === "collapsed");
+  const toggle = () => {
+    localStorage.setItem("sidebar", collapsed ? "open" : "collapsed");
+    setCollapsed(!collapsed);
+  };
   const counts = summary?.counts;
   const decided = counts?.decided ?? 0;
   const total = counts?.applications ?? 0;
   const percent = total ? Math.round((decided / total) * 100) : 0;
   return (
-    <aside className="sidebar">
-      <a href="#/" className="brand">
-        <span className="brand-mark">B</span>
-        <span>
-          <span className="brand-name">Brasswork</span>
-          <span className="brand-sub">Application review</span>
-        </span>
-      </a>
+    <aside className={collapsed ? "sidebar collapsed" : "sidebar"}>
+      <button type="button" className="side-toggle" onClick={toggle} aria-expanded={!collapsed}
+              aria-label={collapsed ? "Expand the side panel" : "Collapse the side panel"}>
+        <Icon name="left" size={14} />
+      </button>
 
-      <nav className="side-nav">
-        <a href="#/" className={view.name !== "excluded" ? "side-link active" : "side-link"}>
-          <Icon name="inbox" /> Applications
-          {counts && <span className="side-count">{counts.applications}</span>}
+      <div className="side-inner">
+        <a href="#/" className="brand" title="Brasswork">
+          <span className="brand-mark">B</span>
+          <span className="label">
+            <span className="brand-name">Brasswork</span>
+            <span className="brand-sub">Application review</span>
+          </span>
         </a>
-        <a href="#/excluded" className={view.name === "excluded" ? "side-link active" : "side-link"}>
-          <Icon name="archive" /> Rejected &amp; superseded
-          {counts && <span className="side-count">{counts.rejected + counts.superseded}</span>}
-        </a>
-      </nav>
 
-      {counts && (
-        <div className="side-block">
-          <div className="side-label">Progress</div>
-          <div className="progress-text"><b>{decided}</b> of {total} decided</div>
-          <div className="progress" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
-            {/* at least a sliver once anything is decided, so 1 of 205 is still visible */}
-            <span style={{ width: `${decided ? Math.max(percent, 2) : 0}%` }} />
+        <nav className="side-nav">
+          <a href="#/" className={view.name !== "excluded" ? "side-link active" : "side-link"} title="Applications">
+            <Icon name="inbox" /> <span className="label">Applications</span>
+            {counts && <span className="side-count label">{counts.applications}</span>}
+          </a>
+          <a href="#/excluded" className={view.name === "excluded" ? "side-link active" : "side-link"}
+             title="Rejected & superseded">
+            <Icon name="archive" /> <span className="label">Rejected &amp; superseded</span>
+            {counts && <span className="side-count label">{counts.rejected + counts.superseded}</span>}
+          </a>
+        </nav>
+
+        {counts && (
+          <div className="side-block label">
+            <div className="side-label">Progress</div>
+            <div className="progress-text"><b>{decided}</b> of {total} decided</div>
+            <div className="progress" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+              {/* at least a sliver once anything is decided, so 1 of 205 is still visible */}
+              <span style={{ width: `${decided ? Math.max(percent, 2) : 0}%` }} />
+            </div>
+            <button type="button" className="side-flag" onClick={onFlagged}>
+              <Icon name="eye" size={14} /> {counts.needs_review} flagged drafts
+            </button>
           </div>
-          <button type="button" className="side-flag" onClick={onFlagged}>
-            <Icon name="eye" size={14} /> {counts.needs_review} flagged drafts
-          </button>
-        </div>
-      )}
+        )}
 
-      <div className="side-bottom">
-        <a className="btn btn-brass btn-block" href="/api/decisions.csv" download>
-          <Icon name="download" /> Export decisions.csv
-        </a>
+        <div className="side-bottom">
+          <a className="btn btn-brass btn-block side-export" href="/api/decisions.csv" download title="Export decisions.csv">
+            <Icon name="download" /> <span className="label">Export decisions.csv</span>
+          </a>
+        </div>
       </div>
     </aside>
   );
