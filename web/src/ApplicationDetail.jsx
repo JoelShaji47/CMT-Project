@@ -6,7 +6,7 @@
 // This file never uses dangerouslySetInnerHTML.
 import { useEffect, useState } from "react";
 import { getJSON, postJSON } from "./api.js";
-import { Avatar, Chips, DecisionBadge, ResultBadge } from "./badges.jsx";
+import { Avatar, Chips, DecisionBadge, ResultBadge, ReviewFlag, StatusBadge, cap, nice } from "./badges.jsx";
 import Icon from "./icons.jsx";
 
 // Any value as display text. The data can have odd shapes (a number where text is expected,
@@ -65,27 +65,45 @@ export default function ApplicationDetail({ id, summary, listIds }) {
           <h1 className="hero-name">{name}</h1>
           <div className="hero-meta">
             <span className="chip chip-mono">{detail.application_id}</span>
-            {application && <span>{show(application.channel)}</span>}
+            {application && <span>{nice(show(application.channel))}</span>}
             {application && <span>Submitted {when(application.submitted_at)}</span>}
             {detail.replaced.length > 0 && <span>Replaces {detail.replaced.join(", ")}</span>}
           </div>
         </div>
         <div className="hero-side">
-          <span className="hero-side-label">Decision</span>
-          <DecisionBadge decision={detail.current_decision?.decision} labels={summary.decisions} />
+          <div>
+            <span className="hero-side-label">Rule status</span>
+            <StatusBadge status={detail.status} labels={summary.statuses} />
+          </div>
+          <div>
+            <span className="hero-side-label">Decision</span>
+            <DecisionBadge decision={detail.current_decision?.decision} />
+          </div>
+        </div>
+        <div className="hero-areas">
+          {Object.entries(detail.area_status).map(([areaId, status]) => (
+            <span key={areaId} className={`area-pill area-${status}`}>
+              <span className={`dot dot-${status}`} />
+              <b>{detail.areas[areaId] ?? areaId}</b> {summary.statuses[status] ?? status}
+            </span>
+          ))}
+          {detail.draft.needs_review && <ReviewFlag />}
         </div>
       </div>
 
-      <div className="detail-grid">
-        <div className="stack">
-          <ApplicationCard application={application} />
-          <RulesCard checks={detail.rule_checks} areas={detail.areas} />
+      <div className="detail-layout">
+        <div className="detail-main">
+          <div className="pair">
+            <ApplicationCard application={application} />
+            <DraftCard draft={detail.draft} />
+          </div>
+          <RulesCard checks={detail.rule_checks} areas={detail.areas} areaStatus={detail.area_status}
+                     labels={summary.statuses} />
         </div>
-        <div className="stack">
-          <DraftCard draft={detail.draft} />
+        <aside className="detail-aside">
           <DecisionCard detail={detail} labels={summary.decisions}
                         onSaved={(history) => setDetail({ ...detail, decisions: history, current_decision: history.at(-1) })} />
-        </div>
+        </aside>
       </div>
     </section>
   );
@@ -104,7 +122,7 @@ function ApplicationCard({ application }) {
   if (!application) {
     return (
       <div className="card">
-        <div className="card-head"><h2>Application</h2></div>
+        <div className="card-head"><h2><Icon name="file" /> Application</h2></div>
         <p className="muted">The original application was not found (input folder missing).</p>
       </div>
     );
@@ -116,8 +134,7 @@ function ApplicationCard({ application }) {
   return (
     <div className="card">
       <div className="card-head">
-        <h2>Application</h2>
-        <span className="card-hint">What the applicant wrote</span>
+        <h2><Icon name="file" /> Application</h2>
       </div>
 
       <div className="text-block">
@@ -135,7 +152,7 @@ function ApplicationCard({ application }) {
         <Row label="Phone">{show(applicant.phone)}</Row>
         <Row label="Date of birth">
           {show(applicant.date_of_birth)}
-          {applicant.stated_age !== undefined && <span className="muted"> · says {show(applicant.stated_age)}</span>}
+          {applicant.stated_age !== undefined && <span className="muted"> (stated age {show(applicant.stated_age)})</span>}
         </Row>
         <Row label="Guardian">
           {guardian && typeof guardian === "object" && !Array.isArray(guardian)
@@ -155,7 +172,7 @@ function ApplicationCard({ application }) {
           )}
         </Row>
         <Row label="Availability">
-          <div className="muted small">Time zone: {show(availability.timezone)}</div>
+          <div className="muted small">{show(availability.timezone)}</div>
           <span className="chips">
             {asList(availability.windows).map((w, i) => {
               const win = asObject(w);
@@ -169,7 +186,7 @@ function ApplicationCard({ application }) {
   );
 }
 
-function RulesCard({ checks, areas }) {
+function RulesCard({ checks, areas, areaStatus, labels }) {
   // Group the rows by area, keeping the pipeline's order.
   const byArea = {};
   for (const check of checks) (byArea[check.area_id] ??= []).push(check);
@@ -177,7 +194,6 @@ function RulesCard({ checks, areas }) {
     <div className="card">
       <div className="card-head">
         <h2><Icon name="shield" /> Rule checks</h2>
-        <span className="card-hint">Checked by code, not by the model</span>
       </div>
       {checks.length === 0 && <p className="muted">No rule checks.</p>}
       {Object.entries(byArea).map(([areaId, rows]) => (
@@ -185,12 +201,16 @@ function RulesCard({ checks, areas }) {
           <div className="area-head">
             <span className="area-name">{areas[areaId] ?? areaId}</span>
             <span className="chip chip-mono">{areaId}</span>
+            <span className="area-status"><StatusBadge status={areaStatus[areaId] ?? "none"} labels={labels} /></span>
           </div>
           {rows.map((row) => (
             <div key={row.check} className={`check-row check-${row.result}`}>
               <ResultBadge result={row.result} />
-              <span className="check-name">{row.check.replace("_", " ")}</span>
-              <span className="check-detail">{row.detail}</span>
+              <span className="check-name">{nice(row.check)}</span>
+              <span className="check-detail">
+                {cap(row.detail)}
+                {row.check === "induction" && row.result === "fail" && <span className="hint">needs booking</span>}
+              </span>
             </div>
           ))}
         </div>
@@ -200,23 +220,23 @@ function RulesCard({ checks, areas }) {
 }
 
 function DraftCard({ draft }) {
-  const writer = draft.drafted_by === "llm" ? draft.model
-    : draft.drafted_by === "offline-fallback" ? "offline drafter (the model failed for this one)"
-    : "offline drafter (no model)";
+  // Only worth saying when the language model did NOT write this draft.
+  const offlineNote = draft.drafted_by === "offline-fallback" ? "Written by the offline drafter because the model failed"
+    : draft.drafted_by === "offline" ? "Written by the offline drafter" : "";
   return (
     <div className="card draft">
       <div className="draft-top">
         <span className="draft-label"><Icon name="sparkles" size={14} /> AI draft</span>
         <span className="draft-note">A suggestion only, not a decision</span>
       </div>
-      <p className="muted small">Written by {writer}. Check it against the application.</p>
+      {offlineNote && <p className="muted small">{offlineNote}</p>}
 
       {draft.needs_review && (
         <div className="callout">
           <Icon name="eye" size={18} />
           <div>
             <strong>Read the original text yourself</strong>
-            <ul>{asList(draft.review_reasons).map((r, i) => <li key={i}>{show(r)}</li>)}</ul>
+            <ul>{asList(draft.review_reasons).map((r, i) => <li key={i}>{cap(show(r))}</li>)}</ul>
           </div>
         </div>
       )}
@@ -225,7 +245,7 @@ function DraftCard({ draft }) {
 
       <div className="draft-section">
         <div className="text-label">Tags</div>
-        <Chips items={asList(draft.tags)} kind="chip-tag" />
+        <Chips items={asList(draft.tags).map(nice)} kind="chip-tag" />
       </div>
       {asList(draft.suggested_areas).length > 0 && (
         <div className="draft-section">
@@ -237,12 +257,12 @@ function DraftCard({ draft }) {
       )}
       {asList(draft.evidence).length > 0 && (
         <div className="draft-section">
-          <div className="text-label">Evidence · exact quotes</div>
+          <div className="text-label">Evidence</div>
           {asList(draft.evidence).map((e, i) => (
             <blockquote key={i}>
               <Icon name="quote" size={12} className="quote-icon" />
               {show(e.quote)}
-              <span className="quote-field">{show(e.field)}</span>
+              <span className="quote-field">{nice(show(e.field))}</span>
             </blockquote>
           ))}
         </div>
@@ -297,8 +317,7 @@ function DecisionCard({ detail, labels, onSaved }) {
   return (
     <div className="card decision-card">
       <div className="card-head">
-        <h2>Your decision</h2>
-        {current && <span className="card-hint">Changing it keeps the history</span>}
+        <h2><Icon name="user" /> Your decision</h2>
       </div>
 
       <form onSubmit={submit}>
@@ -319,13 +338,13 @@ function DecisionCard({ detail, labels, onSaved }) {
                     placeholder={decision === "decline" ? "Why is this application declined?" : ""} />
         </label>
         <label className="field">
-          <span>Note <span className="muted">optional · e.g. what to ask, which areas</span></span>
+          <span>Note <span className="muted">optional</span></span>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={2000} />
         </label>
         <div className="submit-row">
           <label className="field field-inline">
             <span>Your name</span>
-            <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} maxLength={100} placeholder="e.g. Asha" />
+            <input value={reviewer} onChange={(e) => setReviewer(e.target.value)} maxLength={100} placeholder="Name" />
           </label>
           <button type="submit" className="btn btn-primary btn-lg" disabled={saving}>
             {saving ? "Saving…" : current ? "Change decision" : "Record decision"}
@@ -342,12 +361,12 @@ function DecisionCard({ detail, labels, onSaved }) {
             {[...detail.decisions].reverse().map((row, i) => (
               <li key={row.id} className={i === 0 ? "latest" : ""}>
                 <div className="timeline-top">
-                  <DecisionBadge decision={row.decision} labels={labels} />
+                  <DecisionBadge decision={row.decision} />
                   {i === 0 && <span className="current-tag">current</span>}
                 </div>
                 <div className="muted small">{row.reviewer} · {when(row.decided_at)}</div>
-                {row.reason && <div className="small">Reason: {row.reason}</div>}
-                {row.note && <div className="small">Note: {row.note}</div>}
+                {row.reason && <div className="small"><span className="hist-label">Reason</span> {row.reason}</div>}
+                {row.note && <div className="small"><span className="hist-label">Note</span> {row.note}</div>}
               </li>
             ))}
           </ol>

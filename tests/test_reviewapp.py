@@ -39,7 +39,7 @@ def test_list_shows_every_current_application_with_names(client):
     assert len(rows) == 205
     assert all(row["name"] for row in rows)  # originals were found and joined by id
     zoya = [r for r in rows if r["application_id"] == "APP-24485"]
-    assert zoya and zoya[0]["rule_status"] in ("pass", "fail", "unclear")
+    assert zoya and zoya[0]["status"] in ("blocked", "unclear", "needs_induction", "ready")
 
 
 def test_filters(client):
@@ -47,8 +47,8 @@ def test_filters(client):
     review = client.get("/api/applications", params={"review": "yes"}).json()
     assert review and all(r["needs_review"] for r in review)
     assert len(review) + len(client.get("/api/applications", params={"review": "no"}).json()) == len(everyone)
-    failed = client.get("/api/applications", params={"rules": "fail"}).json()
-    assert failed and all(r["rule_status"] == "fail" for r in failed)
+    booking = client.get("/api/applications", params={"status": "needs_induction"}).json()
+    assert booking and all(r["status"] == "needs_induction" for r in booking)
     metal = client.get("/api/applications", params={"area": "metal"}).json()  # any case
     assert metal and all("METAL" in r["requested_areas"] for r in metal)
     paper = client.get("/api/applications", params={"channel": "paper"}).json()
@@ -145,3 +145,32 @@ def test_built_page_is_served_without_node(client):
     """web/dist is committed, so the page works with only Python installed."""
     page = client.get("/")
     assert page.status_code == 200 and '<div id="root">' in page.text
+
+
+def check(area, name, result):
+    return {"area_id": area, "check": name, "result": result}
+
+
+def test_status_summary_of_rule_checks():
+    from reviewapp.data import application_status
+    ready = [check("WOOD", "area_open", "pass"), check("WOOD", "induction", "pass")]
+    no_induction = [check("WOOD", "area_open", "pass"), check("WOOD", "induction", "fail")]
+    too_young = [check("METAL", "area_open", "pass"), check("METAL", "age", "fail")]
+    unclear = [check("PRINT", "age", "unclear"), check("PRINT", "induction", "fail")]
+    assert application_status(ready)[0] == "ready"
+    assert application_status(no_induction)[0] == "needs_induction"  # induction fail = needs booking
+    assert application_status(too_young)[0] == "blocked"
+    assert application_status(unclear)[0] == "unclear"               # unclear comes before booking
+    # One blocked area does not block the whole application.
+    assert application_status(too_young + no_induction) == ("needs_induction",
+                                                            {"METAL": "blocked", "WOOD": "needs_induction"})
+    assert application_status([])[0] == "none"
+
+
+def test_unknown_area_does_not_block_the_usable_one(client):
+    # APP-33641 asks for ELEC (fine, needs an induction) and ROBOTICS (no such area).
+    detail = client.get("/api/applications/APP-33641").json()
+    assert detail["area_status"]["ROBOTICS"] == "blocked"
+    assert detail["status"] == "needs_induction"
+    summary = client.get("/api/summary").json()
+    assert sum(summary["status_counts"].values()) == 205

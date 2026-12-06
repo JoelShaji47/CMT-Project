@@ -2,7 +2,7 @@
 
 API (all under /api):
   GET  /api/summary                          counts, model, areas: for the header and filters
-  GET  /api/applications?q=&area=&rules=&review=&decision=&channel=
+  GET  /api/applications?q=&area=&status=&review=&decision=&channel=
                                              the filtered list
   GET  /api/applications/{id}                one application: original, rule checks, draft, history
   POST /api/applications/{id}/decisions      record a staff decision (checked here, not only in the page)
@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .data import load_run, rule_status
+from .data import STATUSES, application_status, load_run
 from .db import DECISIONS, DecisionStore
 
 WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"  # built React page (committed)
@@ -75,14 +75,15 @@ def create_app(output_dir, input_dir=None, db_path=None):
         applicant = original.get("applicant") if isinstance(original.get("applicant"), dict) else {}
         checks = run["checks"].get(application_id, [])
         decision = current.get(application_id)
+        status, by_area = application_status(checks)
         return {
             "application_id": application_id,
             "name": str(applicant.get("name") or ""),
             "channel": str(original.get("channel") or ""),
             "submitted_at": str(original.get("submitted_at") or ""),
             "requested_areas": requested_areas(application_id),
-            "rule_status": rule_status(checks),
-            "rule_counts": {word: sum(c["result"] == word for c in checks) for word in ("pass", "fail", "unclear")},
+            "status": status,
+            "area_status": by_area,
             "needs_review": bool(draft.get("needs_review")),
             "tags": draft.get("tags", []),
             "drafted_by": draft.get("drafted_by", ""),
@@ -99,6 +100,9 @@ def create_app(output_dir, input_dir=None, db_path=None):
             "originals_found": bool(run["apps"]),
             "areas": run["areas"],
             "decisions": DECISIONS,
+            "statuses": STATUSES,
+            "status_counts": {key: sum(application_status(run["checks"].get(d["application_id"], []))[0] == key
+                                       for d in run["drafts"]) for key in STATUSES},
             "counts": {
                 "applications": len(run["drafts"]),
                 "decided": sum(d["application_id"] in current for d in run["drafts"]),
@@ -109,12 +113,12 @@ def create_app(output_dir, input_dir=None, db_path=None):
         }
 
     @app.get("/api/applications")
-    def list_applications(q: str = "", area: str = "", rules: str = "", review: str = "",
+    def list_applications(q: str = "", area: str = "", status: str = "", review: str = "",
                           decision: str = "", channel: str = ""):
         """Filters (all optional, combined with AND):
         q        text found in the id, name, tags or summary (any case)
         area     requested area id, e.g. METAL
-        rules    pass | fail | unclear  (the application's overall rule result)
+        status   blocked | unclear | needs_induction | ready   (summary of the rule checks)
         review   yes | no               (does the draft say a person should read the original?)
         decision none | book_induction | ask_for_info | decline   (current decision)
         channel  web | paper
@@ -129,7 +133,7 @@ def create_app(output_dir, input_dir=None, db_path=None):
                 continue
             if area and area.strip().upper() not in row["requested_areas"]:
                 continue
-            if rules and row["rule_status"] != rules:
+            if status and row["status"] != status:
                 continue
             if review and row["needs_review"] != (review == "yes"):
                 continue
@@ -150,6 +154,8 @@ def create_app(output_dir, input_dir=None, db_path=None):
             "application_id": application_id,
             "application": run["apps"].get(application_id),  # None if the input folder is missing
             "rule_checks": run["checks"].get(application_id, []),
+            "status": application_status(run["checks"].get(application_id, []))[0],
+            "area_status": application_status(run["checks"].get(application_id, []))[1],
             "draft": draft,
             "decisions": history,
             "current_decision": history[-1] if history else None,

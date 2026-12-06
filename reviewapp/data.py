@@ -58,14 +58,49 @@ def find_input_dir(output_dir):
     return None
 
 
-def rule_status(checks):
-    """One word for an application's rule results: any fail -> "fail", else any unclear
-    -> "unclear", else "pass" ("none" if there are no checks)."""
-    results = {c["result"] for c in checks}
-    for word in ("fail", "unclear", "pass"):
-        if word in results:
-            return word
-    return "none"
+# What the list shows as an application's status, worked out from its rule checks.
+# rule_checks.csv itself keeps the spec's words (pass / fail / unclear); these labels are
+# only a summary for staff. An induction "fail" means "no valid induction yet", which is
+# the normal case before staff book one, so it is not treated like a real failure.
+STATUSES = {
+    "blocked": "Blocked",                  # a real fail: area closed or unknown, too young, no time overlap
+    "unclear": "Unclear",                  # something needs a person to check
+    "needs_induction": "Needs induction",  # everything else passes; an induction must be booked
+    "ready": "Ready",                      # every check passes
+    "none": "No rule checks",
+}
+
+
+def area_status(checks):
+    """Status of ONE requested area from its checks (see STATUSES)."""
+    if any(c["result"] == "fail" and c["check"] != "induction" for c in checks):
+        return "blocked"
+    if any(c["result"] == "unclear" for c in checks):
+        return "unclear"
+    if any(c["result"] == "fail" for c in checks):  # only induction can still be failing here
+        return "needs_induction"
+    return "ready"
+
+
+def application_status(checks):
+    """Overall status and the status of each area, e.g. ("needs_induction", {"ELEC": ..., "ROBOTICS": "blocked"}).
+
+    Blocked only if EVERY requested area is blocked: someone asking for ELEC and an unknown
+    area can still be booked for ELEC. Otherwise the most urgent status of the usable areas
+    wins: unclear, then needs_induction, then ready.
+    """
+    by_area = {}
+    for check in checks:
+        by_area.setdefault(check["area_id"], []).append(check)
+    areas = {area: area_status(area_checks) for area, area_checks in by_area.items()}
+    usable = [s for s in areas.values() if s != "blocked"]
+    if not areas:
+        return "none", areas
+    if not usable:
+        return "blocked", areas
+    for status in ("unclear", "needs_induction", "ready"):
+        if status in usable:
+            return status, areas
 
 
 def load_run(output_dir, input_dir=None):
