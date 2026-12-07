@@ -1,156 +1,105 @@
 # Brasswork Makerspace: application review tool
 
-Staff at Brasswork read every application before booking someone onto a safety induction.
-This tool does the preparation: it validates the applications, removes repeat submissions,
-checks every requested area against the rules, and asks a language model to draft a short
-note for each one. Staff then read everything in a local web app and record their own
-decision. **The model drafts. A person decides.** Nothing in this tool accepts or declines anyone.
+A pipeline and review app for Brasswork Makerspace induction applications. The pipeline
+validates applications, removes repeat submissions, checks each requested area against the
+rules, and has a language model draft a short note per application. Staff review the results
+in a local web app and record the decision. The tool itself never accepts or declines anyone.
 
-- [DESIGN.md](DESIGN.md): how it works, what is sent to the model, what is left to a person, limits
-- [AI_LOG.md](AI_LOG.md): how AI tools were used, and where they were wrong
-- [CHANGELOG.md](CHANGELOG.md): changes per version (`v0.1`, `v1.0`)
-- Screen recording of the review app: **VIDEO_LINK_HERE**
+- [DESIGN.md](DESIGN.md): design, data sent to the model, limitations
+- [AI_LOG.md](AI_LOG.md): use of AI tools
+- [CHANGELOG.md](CHANGELOG.md): release notes
+- Screen recording: VIDEO_LINK_HERE
 
-## Quick start
+## Setup
 
-Requires Python 3.11 or newer. Node is **not** needed.
+Requires Python 3.11+. Node is not required.
 
 ```bash
 git clone https://github.com/JoelShaji47/CMT-Project.git
 cd CMT-Project
 python -m venv .venv
-# Windows:      .venv\Scripts\activate
-# macOS/Linux:  source .venv/bin/activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
-python -m brasswork --input data --output output --offline   # 1. the pipeline, no model needed
-python -m reviewapp --output output                           # 2. the review app
 ```
 
-The second command opens <http://127.0.0.1:8000>. Stop it with `Ctrl+C`.
-
-## 1. The pipeline
+## Pipeline
 
 ```bash
-python -m brasswork --input <data folder> --output <output folder> [--offline]
+python -m brasswork --input data --output output --offline
 ```
 
-- `--input`: a folder with `applications.jsonl` and `areas.json`
-- `--output`: where the results go (created if missing)
-- `--offline`: draft without a language model. No network calls and no key are needed, and
-  every file is still written.
+| Argument | Description |
+|---|---|
+| `--input` | Folder containing `applications.jsonl` and `areas.json` |
+| `--output` | Folder for the results (created if missing) |
+| `--offline` | Draft without a language model; no network access or API key needed |
+
+Output files:
 
 | File | Contents |
 |---|---|
-| `rejected.csv` | `line_number, application_id, reason` for every line that could not be used |
-| `superseded.csv` | `application_id, replaced_by` for earlier submissions of people who applied again |
-| `rule_checks.csv` | `application_id, area_id, check, result, detail`: `area_open`, `age`, `induction` and `availability` for every requested area, each `pass`, `fail` or `unclear` |
-| `drafts.jsonl` | one draft note per current application |
-| `run_info.json` | the input folder, the model, counts and timing (read by the review app) |
+| `rejected.csv` | Lines that could not be used, with the reason |
+| `superseded.csv` | Earlier submissions replaced by a newer one from the same person |
+| `rule_checks.csv` | `area_open`, `age`, `induction` and `availability` results per requested area (`pass` / `fail` / `unclear`) |
+| `drafts.jsonl` | One draft note per current application |
+| `run_info.json` | Run metadata: model, counts, timing, errors |
 
-One bad line never stops the run: it is written to `rejected.csv` with the reason.
+## Language model
 
-## 2. Drafting with a language model
-
-Without `--offline`, the drafts are written by a model through any OpenAI-compatible chat
-completions API. Set three environment variables, or copy `.env.example` to `.env` and fill it
-in (`.env` is ignored by git, and real environment variables take priority over it):
+Without `--offline`, drafts are written by any OpenAI-compatible chat completions endpoint.
+Set these environment variables, or copy `.env.example` to `.env`:
 
 ```bash
-LLM_BASE_URL=https://api.groq.com/openai/v1     # or e.g. http://localhost:11434/v1 for Ollama
+LLM_BASE_URL=https://api.groq.com/openai/v1
 LLM_MODEL=qwen/qwen3.8-27b
-LLM_API_KEY=your-key                            # can be left empty for local runtimes
+LLM_API_KEY=your-key
 ```
+
+Then run the pipeline without `--offline`. If the model fails for an application, that
+application is drafted offline and marked `offline-fallback`; the run always completes.
+`.env.example` also lists optional settings for a second API key and a backup provider.
+
+**Model used for the committed results:** `qwen/qwen3.8-27b` on the Groq free tier. All 205
+drafts in [`output/`](output/) were written by the model (none fell back to offline).
+
+## Evaluation
 
 ```bash
-python -m brasswork --input data --output output
+python evaluate.py              # 3 runs of the model and the offline drafter
+python evaluate.py --runs 1     # quicker and cheaper; stability needs 2 or more runs
+python evaluate.py --offline    # offline drafter only
+python evaluate.py --resume     # continue an interrupted run
 ```
 
-- If a setting is missing, the pipeline warns and drafts offline instead.
-- Each draft says who wrote it: `"drafted_by": "llm"` with the model name, `"offline"`, or
-  `"offline-fallback"` when the model failed for that application.
-- A model that fails 3 times in a row, or reports a daily limit, is not called again in that
-  run, so a broken endpoint cannot stall it. Rate limits are waited out, replies cut off by the
-  token limit are retried with more room, and very long fields are shortened before sending.
-- Optional extras in `.env.example`: `LLM_API_KEY_2`, a second key for the same model, used when
-  the first one reaches its daily limit; and `LLM_FALLBACK_*`, a backup provider tried after that.
+Scores the drafts against the 30 labelled samples in `data/labelled_sample.jsonl` and writes
+[`output/eval.md`](output/eval.md): tag accuracy, `needs_review` accuracy, failing cases,
+stability across runs and time per draft. Three runs use about 85,000 tokens.
 
-### Model used for the committed results
-
-The files in [`output/`](output/) come from one run with **`qwen/qwen3.8-27b`** on the
-**Groq** free tier (hosted, not local). All 205 drafts were written by that model: none fell
-back to offline. Halfway through, the first API key reached its daily token limit and a second
-key for the same model took over. The run took about 12 seconds per draft, mostly waiting for
-the free tier's per-minute limits. See `output/run_info.json` for the details.
-
-## 3. Evaluation
-
-```bash
-python evaluate.py              # model + offline drafter, 3 runs each -> output/eval.md
-python evaluate.py --offline    # offline drafter only, no network
-python evaluate.py --resume     # continue an interrupted run; finished runs are kept
-```
-
-Other options: `--sample <file>` (default `data/labelled_sample.jsonl`), `--output <file>`,
-`--runs <n>`. The script drafts the 30 hand-labelled applications with the same code as the
-pipeline and reports how well the tags and "needs a person" flags match the staff member's,
-which cases go wrong, how much the results change between runs, and how long a draft takes.
-Every number in [`output/eval.md`](output/eval.md) is written by the script.
-
-## 4. The review app
+## Review app
 
 ```bash
 python -m reviewapp --output output
 ```
 
-Options: `--input <data folder>` (default: the folder recorded in `run_info.json`, else
-`./data`), `--db <file>` (default `<output>/decisions.db`), `--port 8000`, `--no-browser`.
-The app only listens on your own computer.
+Opens the app at <http://127.0.0.1:8000>. Use `--port` to choose another port and
+`--no-browser` to skip opening a browser tab.
 
-- **Applications:** the list of current applications with search, filters and a status per
-  application worked out from its rule checks:
-  **Blocked** (a real failure in every requested area: area closed or unknown, too young, no
-  time overlap), **Unclear** (something needs checking), **Needs induction** (everything passes
-  except that no valid induction is on record) and **Ready**.
-- **One application:** what the applicant wrote, the rule results per area exactly as in
-  `rule_checks.csv`, and the model's draft, clearly labelled as a suggestion.
-- **Decision:** book an induction, ask for more information, or decline with a reason. The
-  decision is stored apart from the draft. Changing it adds a new entry, so the history is kept.
-- **Rejected & superseded:** the lines that are not in the list, and why.
-- **Export decisions.csv:** every decision ever recorded, with the columns
-  `decision_id, application_id, decision, reason, note, reviewer, decided_at, is_current`.
+- **Applications:** search and filter the current applications. Each one has a status based on
+  its rule checks: Blocked, Unclear, Needs induction or Ready.
+- **Application view:** the original application, its rule results and the model's draft,
+  labelled as a draft.
+- **Decision:** book an induction, ask for more information, or decline with a reason.
+  Decisions are stored separately from the drafts, and every change is kept in the history.
+- **Rejected & superseded:** the lines left out of the review list, and why.
+- **Export:** download all decisions as `decisions.csv`.
 
-To start again with no decisions, stop the app and delete `output/decisions.db`.
+Decisions are saved in `output/decisions.db`. Delete it to start over.
 
-### Changing the page
-
-The page is built into `web/dist`, which is committed, so running the app needs no Node.
-To change it, install Node 18 or newer, then:
-
-```bash
-cd web
-npm ci          # install the exact library versions in package-lock.json
-npm run dev     # live-reloading page on http://localhost:5173 (keep the Python app running)
-npm run build   # rebuild web/dist, then commit it
-```
+The page is prebuilt in `web/dist`. To modify it, install Node 18+ and run `npm ci`, then
+`npm run dev` or `npm run build` in `web/`.
 
 ## Tests
 
 ```bash
 python -m pytest
-```
-
-The tests cover every data quirk the pipeline handles, the model client (with a fake server,
-no network), the evaluation maths and the review app's API.
-
-## Repository layout
-
-```
-brasswork/     the pipeline: loader, dedupe, rules, time windows, drafting (prompt, client, guard, offline)
-evaluate.py    the evaluation script
-reviewapp/     the review app's Python backend (FastAPI + SQLite)
-web/           the review app's page (React); web/dist is the built version
-tests/         pytest tests
-data/          the task files, unchanged
-output/        results of a run with a model, and eval.md
 ```
