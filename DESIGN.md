@@ -85,21 +85,14 @@ field in the data was large enough for the provider to refuse the request. Tempe
 
 ## Limitations
 
-- **Decisions are made per application, not per area.** An applicant suitable for one area but
-  not another gets a single decision, and staff state the area in the note.
-- **There are no user accounts.** The reviewer's name is entered by hand and not verified. The app
-  is intended for a single trusted computer.
-- **Matching applicants is exact after normalisation.** Nicknames, misspelt names or a mistyped
-  date of birth make one person appear as two.
 - **Prompt injection is reduced, not solved.** Delimiters, the guard's patterns and the human
   decision limit the risk. A new phrasing could pass the pattern check, but it still cannot make a
   decision.
+- **Matching applicants is exact after normalisation.** Nicknames, misspelt names or a mistyped
+  date of birth make one person appear as two.
+- **Decisions are made per application, not per area.** An applicant suitable for one area but
+  not another gets a single decision, and staff state the area in the note.
 - **Text in other languages is flagged for review, not translated.** Tags can be missed, as in
   sample S30.
-- **The offline drafter is keyword based** and was tuned on the labelled sample, so its score in
-  `eval.md` is likely higher than it would be on new data.
-- **Exported values are not protected against spreadsheet formulas.** A reason starting with `=`
-  would be treated as a formula if `decisions.csv` is opened in a spreadsheet.
-- **The app loads the output folder at start-up.** After re-running the pipeline, restart the app.
-- **Free-tier limits.** A full run uses about 190,000 tokens, close to a day's free allowance,
-  which is why a second key and a backup provider are supported.
+- **There are no user accounts.** The reviewer's name is entered by hand and not verified. The app
+  is intended for a single trusted computer.
