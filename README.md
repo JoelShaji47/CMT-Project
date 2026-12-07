@@ -25,8 +25,11 @@ pip install -r requirements.txt
 ## Pipeline
 
 ```bash
-python -m brasswork --input data --output output --offline
+python -m brasswork --input data --output out_offline --offline
 ```
+
+The `output/` folder already holds the committed results of a model run, so write new runs to a
+different folder such as `out_offline` to keep them.
 
 | Argument | Description |
 |---|---|
@@ -55,7 +58,13 @@ LLM_MODEL=qwen/qwen3.8-27b
 LLM_API_KEY=your-key
 ```
 
-Then run the pipeline without `--offline`. If the model fails for an application, that
+Then run the pipeline without `--offline`:
+
+```bash
+python -m brasswork --input data --output out_model
+```
+
+If the model fails for an application, that
 application is drafted offline and marked `offline-fallback`, so the run always completes.
 `.env.example` also lists optional settings for a second API key and a backup provider.
 
@@ -78,7 +87,8 @@ failing cases, stability across runs and time per draft. Three runs use about 85
 ## Review app
 
 ```bash
-python -m reviewapp --output output
+python -m reviewapp --output output         # the committed model results
+python -m reviewapp --output out_offline    # or the results of your own run
 ```
 
 Opens the app at <http://127.0.0.1:8000>. Use `--port` to choose another port and
