@@ -2,13 +2,10 @@
 
 ## Tools and What I Used Them For
 
-- **Claude Code** (in VS Code) as a coding assistant. I used it to write first versions of the
-  code, tests and documentation, to run commands, and to explain parts of the code I wanted to
-  understand better. I reviewed and tested every change, and the design decisions were mine,
-  including what the review app shows, how application statuses work, and how the work was
-  split into branches and pull requests.
-- **qwen/qwen3.8-27b** (on Groq) as the language model inside the tool. It drafts the reviewer
-  notes and was not used to write any code.
+- **Claude Code** (in VS Code) as a coding assistant, to write first versions of the code, tests
+  and documentation, to run commands, and to help debug problems found during testing.
+- **qwen/qwen3.8-27b** (on Groq) as the language model inside the tool, which drafts the reviewer
+  notes.
 
 ## Where the AI Was Wrong, or Where I Changed Its Output
 
