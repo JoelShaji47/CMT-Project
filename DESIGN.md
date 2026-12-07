@@ -94,5 +94,3 @@ field in the data was large enough for the provider to refuse the request. Tempe
   not another gets a single decision, and staff state the area in the note.
 - **Text in other languages is flagged for review, not translated.** Tags can be missed, as in
   sample S30.
-- **There are no user accounts.** The reviewer's name is entered by hand and not verified. The app
-  is intended for a single trusted computer.
