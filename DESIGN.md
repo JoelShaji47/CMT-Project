@@ -83,7 +83,7 @@ field in the data was large enough for the provider to refuse the request. Tempe
   Blocked, for example when a guardian's details arrive later, because the data may be incomplete
   or out of date.
 
-## Limitations
+## What It Does Not Handle
 
 - **Prompt injection is reduced, not solved.** Delimiters, the guard's patterns and the human
   decision limit the risk. A new phrasing could pass the pattern check, but it still cannot make a
