@@ -32,7 +32,7 @@ python -m brasswork --input data --output output --offline
 |---|---|
 | `--input` | Folder containing `applications.jsonl` and `areas.json` |
 | `--output` | Folder for the results (created if missing) |
-| `--offline` | Draft without a language model; no network access or API key needed |
+| `--offline` | Draft without a language model, with no network access or API key needed |
 
 Output files:
 
@@ -56,7 +56,7 @@ LLM_API_KEY=your-key
 ```
 
 Then run the pipeline without `--offline`. If the model fails for an application, that
-application is drafted offline and marked `offline-fallback`; the run always completes.
+application is drafted offline and marked `offline-fallback`, so the run always completes.
 `.env.example` also lists optional settings for a second API key and a backup provider.
 
 **Model used for the committed results:** `qwen/qwen3.8-27b` on the Groq free tier. All 205
@@ -66,14 +66,14 @@ drafts in [`output/`](output/) were written by the model (none fell back to offl
 
 ```bash
 python evaluate.py              # 3 runs of the model and the offline drafter
-python evaluate.py --runs 1     # quicker and cheaper; stability needs 2 or more runs
+python evaluate.py --runs 1     # quicker and cheaper, but stability needs 2 or more runs
 python evaluate.py --offline    # offline drafter only
 python evaluate.py --resume     # continue an interrupted run
 ```
 
 Scores the drafts against the 30 labelled samples in `data/labelled_sample.jsonl` and writes
-[`output/eval.md`](output/eval.md): tag accuracy, `needs_review` accuracy, failing cases,
-stability across runs and time per draft. Three runs use about 85,000 tokens.
+[`output/eval.md`](output/eval.md), which reports tag accuracy, `needs_review` accuracy,
+failing cases, stability across runs and time per draft. Three runs use about 85,000 tokens.
 
 ## Review app
 
@@ -85,7 +85,7 @@ Opens the app at <http://127.0.0.1:8000>. Use `--port` to choose another port an
 `--no-browser` to skip opening a browser tab.
 
 - **Applications:** search and filter the current applications. Each one has a status based on
-  its rule checks: Blocked, Unclear, Needs induction or Ready.
+  its rule checks (Blocked, Unclear, Needs induction or Ready).
 - **Application view:** the original application, its rule results and the model's draft,
   labelled as a draft.
 - **Decision:** book an induction, ask for more information, or decline with a reason.
