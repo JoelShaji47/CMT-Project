@@ -1,98 +1,105 @@
 # Design
 
-## How it works
+## How It Works
 
-`python -m brasswork` runs five steps, each a small module in `brasswork/`.
+`python -m brasswork` runs five steps, each in its own module in `brasswork/`.
 
-1. **Read and validate** (`loader.py`). Each line is parsed on its own, so one bad line cannot
-   stop the run. A line is rejected, with the reason, if it is not a JSON object, lacks an id,
-   name, contact (email and phone both empty) or requested areas, or repeats an earlier id.
-   Blank lines are skipped. Odd field types are kept, and the rule checks report `unclear`.
-2. **Repeat applicants** (`dedupe.py`). The same person is the same cleaned name and date of
-   birth, after removing invisible characters and differences in case and spacing (so the two
-   Zoya Menon submissions match). Email alone is not used: siblings share a family email. Without a date of birth, name plus email or phone is used. The latest `submitted_at`
-   wins, and every earlier submission points straight at it in `superseded.csv`.
-3. **Rule checks** (`rules.py`, `timewindows.py`). These are done by code, never by the model, and
-   are judged as of the `as_of` date in `areas.json`. A closed or unknown area gets only its
-   `area_open` row. Age comes from the date of birth. If it disagrees with the stated age, or the
-   date is missing, the result is `unclear`. Under `guardian_below`, a named guardian is required.
-   An induction is valid for 12 months; on the expiry date it has expired. For availability, each
-   window is converted from the applicant's time zone to the slot time zone using real dates in
-   the week of `as_of`, so daylight saving is right. A window like 21:00–00:00 crosses midnight.
-   At least 60 minutes must overlap an open slot. A missing or unknown time zone gives `unclear`.
-4. **Drafts** (`drafting/`). The model returns JSON. Then `guard.py` checks every draft, from the
-   model or the offline drafter, before it is written:
-   - only allowed tags and requested areas are kept;
-   - an evidence quote is kept only if it appears word for word in the field it names;
-   - a summary with decision words ("approved", "eligible", ...) is replaced by a notice;
-   - `needs_review` is set by code when the text is empty, contains instructions aimed at the tool
-     or staff, is not in English, mentions health, a criminal record or money, seems written by
-     someone else, is very long or repetitive, or contains HTML or script markup.
+1. **Read and validate** (`loader.py`). Each line is parsed separately, so a bad line cannot
+   stop the run. A line is rejected with a reason if it is not a JSON object, has no ID, name,
+   contact details or requested areas, or repeats an earlier ID. Blank lines are skipped.
+   Fields with unexpected types are kept, and the related rule checks return `unclear`.
+2. **Remove repeat applicants** (`dedupe.py`). Two submissions belong to the same person when
+   the name and date of birth match after normalisation (case, spacing and invisible
+   characters). Email alone is not used, because family members can share one address. Without
+   a date of birth, the name is combined with the email or phone number. The latest submission
+   is kept, and each earlier one is listed in `superseded.csv` against it.
+3. **Check the rules** (`rules.py`, `timewindows.py`). All rule checks are done in code, never
+   by the model, as of the `as_of` date in `areas.json`. A closed or unknown area gets only an
+   `area_open` check. Age is calculated from the date of birth and is `unclear` when the date is
+   missing or disagrees with the stated age. Applicants under the guardian age need a named
+   guardian. An induction is valid for 12 months and counts as expired on its expiry date. For
+   availability, each window is converted from the applicant's time zone to the slot time zone
+   using real dates in the week of `as_of`, which handles daylight saving and windows that cross
+   midnight. At least 60 minutes must overlap an open slot. A missing or unknown time zone
+   gives `unclear`.
+4. **Draft** (`drafting/`). The model returns JSON, and `guard.py` checks every draft, from the
+   model or the offline drafter, before it is written.
+   - Only allowed tags and requested areas are kept.
+   - An evidence quote is kept only if it appears word for word in the field it cites.
+   - A summary containing decision words such as "approved" or "eligible" is replaced with a
+     notice.
+   - `needs_review` is set when the text is empty, contains instructions aimed at the tool or
+     staff, is not in English, mentions health, a criminal record or money, appears to be written
+     by someone else, is very long or repetitive, or contains HTML or script markup.
 
-   Code can raise `needs_review` but never lower it, so a fooled model cannot hide an injection.
-   Model clients are tried in order: main key, optional second key for the same model, optional
-   backup provider, then the offline drafter. A client that fails 3 times in a row or reports a
-   daily limit is dropped for the run. Each draft records who wrote it. `--offline` never
-   imports the network code.
-5. **Write** the four files plus `run_info.json` (counts, model, timing, redacted errors).
+   Code can set `needs_review` but never clear it, so a manipulated model cannot hide an
+   injection attempt. Model clients are tried in order (main key, optional second key for the
+   same model, optional backup provider), then the offline drafter. A client that fails three
+   times in a row or reports a daily limit is not used again in that run. Each draft records
+   how it was written. With `--offline`, the network code is never loaded.
+5. **Write** the four output files and `run_info.json`, which holds counts, the model, timing
+   and errors with account IDs removed.
 
-**Evaluation.** `evaluate.py` drafts the 30 labelled samples 3 times with the same code and
-writes `output/eval.md`.
+**Evaluation.** `evaluate.py` drafts the 30 labelled samples three times with the same code as
+the pipeline and writes `output/eval.md`.
 
-**The review app.** A FastAPI backend (`reviewapp/`) reads an output folder; the React page
-(`web/`) is built into `web/dist` and committed. Decisions go into a SQLite table apart from the
-drafts, and triggers refuse UPDATE and DELETE, so a change adds a row and the history cannot be
-rewritten. Applicant text is always shown as plain text: a `<script>` in a name is shown, never
-run. The list gives each application a status from its rule checks. An induction `fail` means
-"needs booking", the normal case, so it shows as **Needs induction**; **Blocked** means a real
-failure in every requested area. `rule_checks.csv` keeps the spec's `pass` / `fail` / `unclear`.
+**Review app.** A FastAPI backend (`reviewapp/`) reads an output folder and serves a React page
+(`web/`), which is prebuilt into `web/dist`. Decisions are stored in a SQLite table separate from
+the drafts. Database triggers block updates and deletes, so a changed decision is added as a new
+row and the history cannot be altered. Applicant text is always displayed as plain text, so
+markup in an application is shown and never run. Each application gets a status from its rule
+checks. A failed induction check means an induction still has to be booked, which is the normal
+case, so it is shown as **Needs induction**. **Blocked** means a real failure in every requested
+area. `rule_checks.csv` keeps the original `pass`, `fail` and `unclear` results.
 
-## What we send to the model, and why
+## What Is Sent to the Model, and Why
 
-**Sent:** the applicant's experience, project idea and availability notes, the names of the
-areas they asked for, and the list of allowed tags with a definition of each. That is all the
-model needs to tag and summarise.
+The model receives the applicant's experience, project idea and availability notes, the names of
+the requested areas, and the allowed tags with a definition of each. This is all it needs to tag
+and summarise an application.
 
-**Not sent:**
-- name, email, phone, date of birth, guardian and emergency contact: personal data the task does
-  not need, which would otherwise go to a third-party service;
-- the rule-check results: eligibility belongs to code and to staff, and a model that sees "too
-  young" may start judging the person instead of describing their experience.
+Two kinds of information are not sent.
 
-The applicant's text is wrapped in `<applicant_text>` tags, and the instructions say it is data,
-never an instruction, and that attempts to instruct the model must be flagged. Fields over 1,500
-characters are shortened, keeping the start and end: one field in the data was big enough for
-the provider to refuse the request. Temperature is 0, and JSON output is requested.
+- **Personal details** such as name, email, phone, date of birth, guardian and emergency contact.
+  The task does not need them, and sending them would share personal data with a third party.
+- **Rule check results.** Eligibility is decided by code and staff. A model that sees "too young"
+  may start judging the applicant instead of describing their experience.
 
-## What the tool leaves to a person
+The applicant's text is wrapped in `<applicant_text>` tags. The instructions state that this text
+is data and never an instruction, and that any attempt to instruct the model must be flagged.
+Fields longer than 1,500 characters are shortened, keeping the start and the end, because one
+field in the data was large enough for the provider to refuse the request. Temperature is set to
+0 and JSON output is requested.
 
-- **Every decision.** The tool never books, asks or declines. Staff choose, and a decline needs
-  a reason. The draft cannot be edited, and the decision is stored apart from it.
-- **Reading the original** whenever `needs_review` is set (16 of 205 in the committed run), and
-  checking anything the draft says against the application next to it.
+## What Is Left to a Person
+
+- **Every decision.** The tool never books, requests information or declines. Staff choose, and a
+  decline requires a reason. Drafts cannot be edited, and decisions are stored separately.
+- **Reading the original application** whenever `needs_review` is set (16 of 205 in the committed
+  run), and checking the draft against the application shown next to it.
 - **Unclear rule results**, such as a date of birth that disagrees with the stated age, a missing
-  time zone, or availability given only as a note ("weekday evenings").
-- **Exceptions.** The app does not lock any option. Staff can book someone the rules mark as
-  Blocked, for example once a guardian's name arrives by phone, because the data can be wrong
-  or out of date and the person deciding may know more.
+  time zone, or availability given only as a note.
+- **Exceptions.** The app does not lock any option. Staff can book an applicant marked as
+  Blocked, for example when a guardian's details arrive later, because the data may be incomplete
+  or out of date.
 
-## What it does not handle
+## Limitations
 
-- **Decisions are per application, not per area.** Someone fine for electronics but too young
-  for metalwork gets one decision; staff say which area in the note.
-- **No accounts.** The reviewer's name is typed in, not verified. The app is meant for one
-  trusted computer.
-- **Matching people is exact after cleaning.** Nicknames, typos in a name, or a mistyped date of
-  birth make the same person look like two people.
+- **Decisions are made per application, not per area.** An applicant suitable for one area but
+  not another gets a single decision, and staff state the area in the note.
+- **There are no user accounts.** The reviewer's name is entered by hand and not verified. The app
+  is intended for a single trusted computer.
+- **Matching applicants is exact after normalisation.** Nicknames, misspelt names or a mistyped
+  date of birth make one person appear as two.
 - **Prompt injection is reduced, not solved.** Delimiters, the guard's patterns and the human
-  decision limit the damage. A new kind of attack in other words could still get past the
-  pattern check, but it still cannot make a decision.
-- **Text in other languages is flagged for review, not translated.** Tags can be missed: the
-  Spanish sample S30 loses its `repair` tag.
+  decision limit the risk. A new phrasing could pass the pattern check, but it still cannot make a
+  decision.
+- **Text in other languages is flagged for review, not translated.** Tags can be missed, as in
+  sample S30.
 - **The offline drafter is keyword based** and was tuned on the labelled sample, so its score in
-  `eval.md` is better than it would be on new data.
-- **Exported CSV values are not escaped against spreadsheet formulas.** A reason starting with
-  `=` would be treated as a formula if `decisions.csv` is opened in a spreadsheet.
-- **The app reads the output folder when it starts.** After re-running the pipeline, restart it.
-- **Free-tier limits.** A full run needs about 190,000 tokens, a whole day's free budget,
-  which is why the second key and the backup provider exist.
+  `eval.md` is likely higher than it would be on new data.
+- **Exported values are not protected against spreadsheet formulas.** A reason starting with `=`
+  would be treated as a formula if `decisions.csv` is opened in a spreadsheet.
+- **The app loads the output folder at start-up.** After re-running the pipeline, restart the app.
+- **Free-tier limits.** A full run uses about 190,000 tokens, close to a day's free allowance,
+  which is why a second key and a backup provider are supported.
