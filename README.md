@@ -95,8 +95,7 @@ Opens the app at <http://127.0.0.1:8000>. Use `--port` to choose another port an
 
 Decisions are saved in `output/decisions.db`. Delete it to start over.
 
-The page is prebuilt in `web/dist`. To modify it, install Node 18+ and run `npm ci`, then
-`npm run dev` or `npm run build` in `web/`.
+The page is prebuilt in `web/dist`, so Node is not needed to run the app.
 
 ## Tests
 
