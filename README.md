@@ -8,7 +8,7 @@ in a local web app and record the decision. The tool itself never accepts or dec
 - [DESIGN.md](DESIGN.md): design, data sent to the model, limitations
 - [AI_LOG.md](AI_LOG.md): use of AI tools
 - [CHANGELOG.md](CHANGELOG.md): release notes
-- Screen recording: VIDEO_LINK_HERE
+- Screen recording: [CMTPL demo (Google Drive)](https://drive.google.com/file/d/1cWpX-HzBWDyH-eX2GoC3Rpe2RSsLGIV_/view?usp=sharing)
 
 ## Setup
 
